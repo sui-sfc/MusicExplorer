@@ -1,0 +1,539 @@
+using MusicExplorer.Domain;
+using MusicExplorer.Domain.Entities;
+using MusicExplorer.Domain.Enums;
+using MusicExplorer.Domain.Services;
+using MusicExplorer.Infrastructure;
+
+namespace MusicExplorer.Application;
+
+public sealed record DeviceTransferProgress(int Done, int Total, string CurrentFile, string Message);
+
+public sealed record DeviceTransferResult(
+    string RunId,
+    int CopiedTracks,
+    int CopiedCompanions,
+    int Skipped,
+    int Failed,
+    IReadOnlyList<LogEntry> Log);
+
+/// <summary>
+/// オーディオプレイヤー（内蔵ストレージ＋microSD 等の複数ストレージ）と PC ライブラリを比較し、
+/// 転送状況の集約・内蔵ストレージからの PC/microSD コピー・PC からの転送を行うサービス。
+/// </summary>
+public sealed class PlayerSyncService
+{
+    private readonly IPathResolver _pathResolver;
+    private readonly OperationJournal? _journal;
+
+    public PlayerSyncService(IPathResolver pathResolver, OperationJournal? journal = null)
+    {
+        _pathResolver = pathResolver;
+        _journal = journal;
+    }
+
+    /// <summary>
+    /// 指定された複数ストレージ（例: 内蔵 + microSD）をまとめてスキャンし、
+    /// PC ライブラリとの突合結果（転送済み / 未転送 / 複数ストレージ重複 / プレイヤーのみ）を構築する。
+    /// </summary>
+    public async Task<PlayerComparisonSummary> CompareAsync(
+        IReadOnlyList<LibraryTrack> libraryTracks,
+        IReadOnlyList<IDeviceStorage> storages,
+        string? libraryRootDirectory = null,
+        IProgress<string>? statusProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var scannedStorages = new List<DeviceStorageInfo>();
+        var trackCountByStorage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var allDeviceFiles = new List<DeviceTrackFile>();
+
+        foreach (var storage in storages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            statusProgress?.Report($"{storage.Info.DeviceName} / {storage.Info.StorageName} をスキャンしています...");
+            var countProgress = new Progress<int>(n =>
+                statusProgress?.Report($"{storage.Info.StorageName} をスキャン中... {n:N0} 曲"));
+
+            var files = await storage.ScanTracksAsync(countProgress, cancellationToken).ConfigureAwait(false);
+            scannedStorages.Add(storage.Info);
+            trackCountByStorage[storage.Info.Id] = files.Count;
+            allDeviceFiles.AddRange(files);
+        }
+
+        statusProgress?.Report("ライブラリとプレイヤーの曲を照合しています...");
+        return BuildComparison(libraryTracks, scannedStorages, trackCountByStorage, allDeviceFiles, libraryRootDirectory);
+    }
+
+    internal static PlayerComparisonSummary BuildComparison(
+        IReadOnlyList<LibraryTrack> libraryTracks,
+        IReadOnlyList<DeviceStorageInfo> scannedStorages,
+        IReadOnlyDictionary<string, int> trackCountByStorage,
+        IReadOnlyList<DeviceTrackFile> allDeviceFiles,
+        string? libraryRootDirectory = null)
+    {
+        // インデックス1: 正規化相対パス + ファイルサイズ
+        var byRelAndSize = new Dictionary<(string RelNorm, long Size), List<DeviceTrackFile>>();
+        // インデックス2: 小文字ファイル名 + ファイルサイズ（フォルダ構成が少し違っても正確に一致させる）
+        var byNameAndSize = new Dictionary<(string NameLower, long Size), List<DeviceTrackFile>>();
+
+        foreach (var df in allDeviceFiles)
+        {
+            var relKey = (NormalizeRelative(df.RelativePath), df.FileSize);
+            if (!byRelAndSize.TryGetValue(relKey, out var relList))
+                byRelAndSize[relKey] = relList = [];
+            relList.Add(df);
+
+            var nameKey = (df.FileName.ToLowerInvariant(), df.FileSize);
+            if (!byNameAndSize.TryGetValue(nameKey, out var nameList))
+                byNameAndSize[nameKey] = nameList = [];
+            nameList.Add(df);
+        }
+
+        string? normLibRoot = !string.IsNullOrWhiteSpace(libraryRootDirectory)
+            ? PathUtil.NormalizeDirectory(libraryRootDirectory)
+            : null;
+
+        var matchedDevicePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var presenceByPath = new Dictionary<string, DevicePresence>(PathUtil.Comparer);
+        var presenceByNameAndSize = new Dictionary<(string, long), DevicePresence>();
+        var items = new List<PlayerComparisonItem>(libraryTracks.Count);
+
+        int transferred = 0, notTransferred = 0, duplicatedAcross = 0;
+
+        foreach (var track in libraryTracks)
+        {
+            var matches = new List<DeviceTrackFile>();
+            var seenMatchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. ライブラリルートからの相対パス + サイズ一致
+            if (normLibRoot != null && PathUtil.IsSameOrUnder(track.CurrentPath, normLibRoot))
+            {
+                var rel = NormalizeRelative(Path.GetRelativePath(normLibRoot, track.CurrentPath));
+                if (byRelAndSize.TryGetValue((rel, track.Asset.FileSize), out var relHits))
+                {
+                    foreach (var hit in relHits)
+                    {
+                        if (seenMatchKeys.Add(hit.StorageId + "|" + hit.FullPath))
+                            matches.Add(hit);
+                    }
+                }
+            }
+
+            // 2. ファイル名 + サイズ一致（異なるフォルダ階層で転送された曲も確実に検出）
+            var nameKey = (track.FileName.ToLowerInvariant(), track.Asset.FileSize);
+            if (byNameAndSize.TryGetValue(nameKey, out var nameHits))
+            {
+                foreach (var hit in nameHits)
+                {
+                    if (seenMatchKeys.Add(hit.StorageId + "|" + hit.FullPath))
+                        matches.Add(hit);
+                }
+            }
+
+            foreach (var m in matches)
+                matchedDevicePaths.Add(m.StorageId + "|" + m.FullPath);
+
+            var presence = matches.Count > 0 ? new DevicePresence(matches) : DevicePresence.Empty;
+            presenceByPath[track.CurrentPath] = presence;
+            if (presence.IsTransferred)
+                presenceByNameAndSize[nameKey] = presence;
+
+            var status = presence.SyncStatus;
+            if (status == DeviceSyncStatus.NotTransferred) notTransferred++;
+            else
+            {
+                transferred++;
+                if (status == DeviceSyncStatus.DuplicatedAcrossStorages) duplicatedAcross++;
+            }
+
+            items.Add(new PlayerComparisonItem(status, track, presence, DeviceOnlyFile: null));
+        }
+
+        // ファイル一覧タブの照合用: PC ライブラリ未登録でもデバイス上にある (fileName, size) を保持
+        foreach (var (key, list) in byNameAndSize)
+        {
+            if (!presenceByNameAndSize.ContainsKey(key))
+                presenceByNameAndSize[key] = new DevicePresence(list);
+        }
+
+        // プレイヤーにのみ存在する曲（内蔵ストレージ等からの取り込み候補）
+        int deviceOnly = 0;
+        foreach (var df in allDeviceFiles)
+        {
+            if (matchedDevicePaths.Contains(df.StorageId + "|" + df.FullPath)) continue;
+            deviceOnly++;
+            var presence = new DevicePresence([df]);
+            items.Add(new PlayerComparisonItem(DeviceSyncStatus.DeviceOnly, LibraryTrack: null, presence, DeviceOnlyFile: df));
+        }
+
+        return new PlayerComparisonSummary
+        {
+            ScannedStorages               = scannedStorages,
+            TrackCountByStorage           = trackCountByStorage,
+            Items                         = items,
+            PresenceByLibraryPath         = presenceByPath,
+            PresenceByFileNameAndSize     = presenceByNameAndSize,
+            TotalLibraryTracks            = libraryTracks.Count,
+            TransferredCount              = transferred,
+            NotTransferredCount           = notTransferred,
+            DuplicatedAcrossStoragesCount = duplicatedAcross,
+            DeviceOnlyCount               = deviceOnly,
+            TotalDeviceTracks             = allDeviceFiles.Count,
+        };
+    }
+
+    /// <summary>
+    /// プレイヤーのストレージ（例: 内蔵ストレージ）から PC の指定フォルダへ楽曲（＋歌詞・ジャケット付属ファイル）を安全にコピーする。
+    /// 上書きせず、コピー結果は OperationJournal に記録される。
+    /// </summary>
+    public async Task<DeviceTransferResult> CopyFromStorageToPcAsync(
+        IDeviceStorage sourceStorage,
+        IReadOnlyList<DeviceTrackFile> tracks,
+        string localDestinationDirectory,
+        bool includeCompanions = true,
+        bool verifyCopies = true,
+        IProgress<DeviceTransferProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        var log = new List<LogEntry>();
+        int copiedTracks = 0, copiedCompanions = 0, skipped = 0, failed = 0;
+        var copiedCompanionSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        Directory.CreateDirectory(localDestinationDirectory);
+        log.Add(LogEntry.Info($"取り込み開始: {sourceStorage.Info.DeviceName} ({sourceStorage.Info.StorageName}) → {localDestinationDirectory}（{tracks.Count:N0} 曲）"));
+
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var t = tracks[i];
+            progress?.Report(new DeviceTransferProgress(i, tracks.Count, t.FileName,
+                $"コピー中... {i:N0}/{tracks.Count:N0} ({t.FileName})"));
+
+            var relClean = SanitizeRelativePath(t.RelativePath, t.FileName);
+            var destPath = Path.Combine(localDestinationDirectory, relClean);
+
+            try
+            {
+                var r = await sourceStorage.CopyFromDeviceAsync(t.FullPath, destPath, verifyCopies, cancellationToken)
+                    .ConfigureAwait(false);
+                if (r.Outcome == FileOpOutcome.Done)
+                {
+                    copiedTracks++;
+                    _journal?.Record(runId, OperationKind.Copy, t.FullPath, r.Path, r.Hash, t.FileSize);
+                    log.Add(LogEntry.Ok($"コピー: {t.RelativePath} → {r.Path}"));
+                }
+                else
+                {
+                    skipped++;
+                    log.Add(LogEntry.Info($"スキップ（PC 側に同一ファイルあり）: {t.RelativePath}"));
+                }
+
+                if (includeCompanions && t.CompanionPaths.Count > 0)
+                {
+                    var destDir = Path.GetDirectoryName(r.Path)!;
+                    foreach (var compPath in t.CompanionPaths)
+                    {
+                        var compKey = destDir + "|" + Path.GetFileName(compPath);
+                        if (!copiedCompanionSet.Add(compKey)) continue;
+                        var compDest = Path.Combine(destDir, Path.GetFileName(compPath));
+                        try
+                        {
+                            var cr = await sourceStorage.CopyFromDeviceAsync(compPath, compDest, verifyCopies, cancellationToken)
+                                .ConfigureAwait(false);
+                            if (cr.Outcome == FileOpOutcome.Done)
+                            {
+                                copiedCompanions++;
+                                var cSize = File.Exists(cr.Path) ? new FileInfo(cr.Path).Length : 0;
+                                _journal?.Record(runId, OperationKind.Copy, compPath, cr.Path, cr.Hash, cSize);
+                            }
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception ex)
+                        {
+                            log.Add(LogEntry.Warn($"付属ファイルをコピーできませんでした: {Path.GetFileName(compPath)} - {ex.Message}"));
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                failed++;
+                log.Add(LogEntry.Error($"コピー失敗: {t.RelativePath} - {ex.Message}"));
+            }
+        }
+
+        progress?.Report(new DeviceTransferProgress(tracks.Count, tracks.Count, "", "コピー完了"));
+        log.Add(LogEntry.Ok($"取り込み完了: 楽曲 {copiedTracks:N0} / 付属 {copiedCompanions:N0} / スキップ {skipped:N0} / エラー {failed:N0}"));
+        return new DeviceTransferResult(runId, copiedTracks, copiedCompanions, skipped, failed, log);
+    }
+
+    /// <summary>
+    /// プレイヤー内の別ストレージ間コピー（例: 内蔵ストレージ → microSD）。
+    /// </summary>
+    public async Task<DeviceTransferResult> CopyBetweenStoragesAsync(
+        IDeviceStorage sourceStorage,
+        IDeviceStorage targetStorage,
+        IReadOnlyList<DeviceTrackFile> tracks,
+        bool includeCompanions = true,
+        bool verifyCopies = true,
+        IProgress<DeviceTransferProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        var log = new List<LogEntry>();
+        int copiedTracks = 0, copiedCompanions = 0, skipped = 0, failed = 0;
+        var copiedCompanionSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        log.Add(LogEntry.Info($"ストレージ間コピー開始: {sourceStorage.Info.StorageName} → {targetStorage.Info.StorageName}（{tracks.Count:N0} 曲）"));
+
+        string? stagingDir = sourceStorage.Info.Connection == DeviceConnectionKind.Mtp
+            ? Path.Combine(Path.GetTempPath(), "MusicExplorerStaging_" + runId[..8])
+            : null;
+
+        try
+        {
+            if (stagingDir != null) Directory.CreateDirectory(stagingDir);
+
+            for (int i = 0; i < tracks.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var t = tracks[i];
+                progress?.Report(new DeviceTransferProgress(i, tracks.Count, t.FileName,
+                    $"{sourceStorage.Info.DisplayLabel} → {targetStorage.Info.DisplayLabel} コピー中... {i:N0}/{tracks.Count:N0}"));
+
+                var relClean = SanitizeRelativePath(t.RelativePath, t.FileName);
+                try
+                {
+                    string localSource = t.FullPath;
+                    if (stagingDir != null)
+                    {
+                        var staged = Path.Combine(stagingDir, Guid.NewGuid().ToString("N") + "_" + t.FileName);
+                        await sourceStorage.CopyFromDeviceAsync(t.FullPath, staged, verifyCopies: false, cancellationToken).ConfigureAwait(false);
+                        localSource = staged;
+                    }
+
+                    try
+                    {
+                        var r = await targetStorage.CopyToDeviceAsync(localSource, relClean, verifyCopies, cancellationToken).ConfigureAwait(false);
+                        if (r.Outcome == FileOpOutcome.Done)
+                        {
+                            copiedTracks++;
+                            if (targetStorage.Info.Connection == DeviceConnectionKind.FileSystem)
+                                _journal?.Record(runId, OperationKind.Copy, t.FullPath, r.Path, r.Hash, t.FileSize);
+                            log.Add(LogEntry.Ok($"コピー: {relClean}"));
+                        }
+                        else
+                        {
+                            skipped++;
+                            log.Add(LogEntry.Info($"スキップ（転送先に同一ファイルあり）: {relClean}"));
+                        }
+                    }
+                    finally
+                    {
+                        if (stagingDir != null && File.Exists(localSource))
+                            try { File.Delete(localSource); } catch { }
+                    }
+
+                    if (includeCompanions && t.CompanionPaths.Count > 0)
+                    {
+                        var relDir = Path.GetDirectoryName(relClean) ?? "";
+                        foreach (var compPath in t.CompanionPaths)
+                        {
+                            var compName = Path.GetFileName(compPath);
+                            var compRel = string.IsNullOrEmpty(relDir) ? compName : Path.Combine(relDir, compName);
+                            if (!copiedCompanionSet.Add(compRel)) continue;
+
+                            string compLocal = compPath;
+                            if (stagingDir != null)
+                            {
+                                var stagedComp = Path.Combine(stagingDir, Guid.NewGuid().ToString("N") + "_" + compName);
+                                await sourceStorage.CopyFromDeviceAsync(compPath, stagedComp, verifyCopies: false, cancellationToken).ConfigureAwait(false);
+                                compLocal = stagedComp;
+                            }
+                            try
+                            {
+                                var cr = await targetStorage.CopyToDeviceAsync(compLocal, compRel, verifyCopies, cancellationToken).ConfigureAwait(false);
+                                if (cr.Outcome == FileOpOutcome.Done) copiedCompanions++;
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex)
+                            {
+                                log.Add(LogEntry.Warn($"付属ファイルをコピーできませんでした: {compName} - {ex.Message}"));
+                            }
+                            finally
+                            {
+                                if (stagingDir != null && File.Exists(compLocal))
+                                    try { File.Delete(compLocal); } catch { }
+                            }
+                        }
+                    }
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    failed++;
+                    log.Add(LogEntry.Error($"コピー失敗: {t.RelativePath} - {ex.Message}"));
+                }
+            }
+        }
+        finally
+        {
+            if (stagingDir != null && Directory.Exists(stagingDir))
+                try { Directory.Delete(stagingDir, recursive: true); } catch { }
+        }
+
+        progress?.Report(new DeviceTransferProgress(tracks.Count, tracks.Count, "", "コピー完了"));
+        log.Add(LogEntry.Ok($"ストレージ間コピー完了: 楽曲 {copiedTracks:N0} / 付属 {copiedCompanions:N0} / スキップ {skipped:N0} / エラー {failed:N0}"));
+        return new DeviceTransferResult(runId, copiedTracks, copiedCompanions, skipped, failed, log);
+    }
+
+    /// <summary>
+    /// PC ライブラリの楽曲（＋同じフォルダの歌詞・ジャケット）をプレイヤーの指定ストレージ（内蔵 / microSD）へ安全に転送する。
+    /// </summary>
+    public async Task<DeviceTransferResult> TransferLibraryToStorageAsync(
+        IReadOnlyList<LibraryTrack> tracks,
+        IDeviceStorage targetStorage,
+        string? libraryRootDirectory = null,
+        string folderTemplate = "{albumartist}/{year} - {album}/{disc_folder}",
+        bool includeCompanions = true,
+        bool verifyCopies = true,
+        IProgress<DeviceTransferProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        var log = new List<LogEntry>();
+        int copiedTracks = 0, copiedCompanions = 0, skipped = 0, failed = 0;
+        var transferredCovers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        string? normLibRoot = !string.IsNullOrWhiteSpace(libraryRootDirectory)
+            ? PathUtil.NormalizeDirectory(libraryRootDirectory)
+            : null;
+
+        log.Add(LogEntry.Info($"転送開始: PC → {targetStorage.Info.DeviceName} ({targetStorage.Info.StorageName})（{tracks.Count:N0} 曲）"));
+
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var track = tracks[i];
+            progress?.Report(new DeviceTransferProgress(i, tracks.Count, track.FileName,
+                $"転送中... {i:N0}/{tracks.Count:N0} ({track.FileName})"));
+
+            if (!File.Exists(track.CurrentPath))
+            {
+                failed++;
+                log.Add(LogEntry.Warn($"PC 側にファイルが見つかりません: {track.CurrentPath}"));
+                continue;
+            }
+
+            var relPath = ComputeDeviceRelativePath(track, normLibRoot, folderTemplate);
+            try
+            {
+                var r = await targetStorage.CopyToDeviceAsync(track.CurrentPath, relPath, verifyCopies, cancellationToken)
+                    .ConfigureAwait(false);
+                if (r.Outcome == FileOpOutcome.Done)
+                {
+                    copiedTracks++;
+                    if (targetStorage.Info.Connection == DeviceConnectionKind.FileSystem)
+                        _journal?.Record(runId, OperationKind.Copy, track.CurrentPath, r.Path, r.Hash, track.Asset.FileSize);
+                    log.Add(LogEntry.Ok($"転送: {track.FileName} → {targetStorage.Info.DisplayLabel}/{relPath}"));
+                }
+                else
+                {
+                    skipped++;
+                    log.Add(LogEntry.Info($"スキップ（転送先に同一ファイルあり）: {relPath}"));
+                }
+
+                if (includeCompanions)
+                {
+                    var relDir = Path.GetDirectoryName(relPath) ?? "";
+
+                    // 歌詞ファイル（.lrc / .txt 等）
+                    if (!string.IsNullOrEmpty(track.LyricsFilePath) && File.Exists(track.LyricsFilePath))
+                    {
+                        var lrcRel = string.IsNullOrEmpty(relDir)
+                            ? Path.GetFileName(track.LyricsFilePath)
+                            : Path.Combine(relDir, Path.GetFileName(track.LyricsFilePath));
+                        try
+                        {
+                            var lr = await targetStorage.CopyToDeviceAsync(track.LyricsFilePath, lrcRel, verifyCopies, cancellationToken)
+                                .ConfigureAwait(false);
+                            if (lr.Outcome == FileOpOutcome.Done) copiedCompanions++;
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception ex)
+                        {
+                            log.Add(LogEntry.Warn($"歌詞を転送できませんでした: {Path.GetFileName(track.LyricsFilePath)} - {ex.Message}"));
+                        }
+                    }
+
+                    // アルバムジャケット（1 アルバムフォルダにつき 1 回）
+                    if (!string.IsNullOrEmpty(track.CoverImagePath) && File.Exists(track.CoverImagePath))
+                    {
+                        var coverRel = string.IsNullOrEmpty(relDir)
+                            ? Path.GetFileName(track.CoverImagePath)
+                            : Path.Combine(relDir, Path.GetFileName(track.CoverImagePath));
+                        if (transferredCovers.Add(coverRel))
+                        {
+                            try
+                            {
+                                var cr = await targetStorage.CopyToDeviceAsync(track.CoverImagePath, coverRel, verifyCopies, cancellationToken)
+                                    .ConfigureAwait(false);
+                                if (cr.Outcome == FileOpOutcome.Done) copiedCompanions++;
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex)
+                            {
+                                log.Add(LogEntry.Warn($"ジャケットを転送できませんでした: {Path.GetFileName(track.CoverImagePath)} - {ex.Message}"));
+                            }
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                failed++;
+                log.Add(LogEntry.Error($"転送失敗: {track.FileName} - {ex.Message}"));
+            }
+        }
+
+        progress?.Report(new DeviceTransferProgress(tracks.Count, tracks.Count, "", "転送完了"));
+        log.Add(LogEntry.Ok($"転送完了: 楽曲 {copiedTracks:N0} / 付属 {copiedCompanions:N0} / スキップ {skipped:N0} / エラー {failed:N0}"));
+        return new DeviceTransferResult(runId, copiedTracks, copiedCompanions, skipped, failed, log);
+    }
+
+    private string ComputeDeviceRelativePath(LibraryTrack track, string? normLibRoot, string folderTemplate)
+    {
+        if (normLibRoot != null && PathUtil.IsSameOrUnder(track.CurrentPath, normLibRoot))
+            return Path.GetRelativePath(normLibRoot, track.CurrentPath);
+
+        // ライブラリルート外にある場合はテンプレートから安全な相対パスを生成
+        var virtualRoot = Path.Combine(Path.GetTempPath(), "__me_vroot__");
+        var resolved = _pathResolver.Resolve(track.Asset, new PathOptions(virtualRoot, folderTemplate, ""));
+        var rel = Path.GetRelativePath(virtualRoot, resolved);
+        var relDir = Path.GetDirectoryName(rel);
+        return string.IsNullOrEmpty(relDir) ? track.FileName : Path.Combine(relDir, track.FileName);
+    }
+
+    private static string NormalizeRelative(string rel)
+    {
+        var s = rel.Replace('\\', '/').TrimStart('/');
+        if (s.StartsWith("music/", StringComparison.OrdinalIgnoreCase))
+            s = s["music/".Length..];
+        return s.ToLowerInvariant();
+    }
+
+    private static string SanitizeRelativePath(string relativePath, string fallbackFileName)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+            return Normalizer.SanitizeLiteralSegment(fallbackFileName);
+
+        var parts = relativePath
+            .Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p != "." && p != "..")
+            .Select(Normalizer.SanitizeLiteralSegment)
+            .ToArray();
+        return parts.Length == 0 ? Normalizer.SanitizeLiteralSegment(fallbackFileName) : Path.Combine(parts);
+    }
+}

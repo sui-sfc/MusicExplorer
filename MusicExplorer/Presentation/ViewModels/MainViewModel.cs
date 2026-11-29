@@ -94,7 +94,11 @@ public sealed class MainViewModel : ViewModelBase
     private string _assetFilter = "すべて";
     private string _assetSearch = string.Empty;
 
+    // プレイヤー接続通知バナー
+    private string _playerBannerText = string.Empty;
+
     public event EventHandler? LogAppended;
+    public event EventHandler? OpenPlayerTabRequested;
 
     public MainViewModel(
         IOrganizeUseCase useCase,
@@ -103,7 +107,10 @@ public sealed class MainViewModel : ViewModelBase
         UndoService undoService,
         StatsHistoryRepository history,
         MappingConfigProvider mappings,
-        LibraryService libraryService)
+        LibraryService libraryService,
+        UserPreferences preferences,
+        IDeviceProvider deviceProvider,
+        PlayerSyncService playerSyncService)
     {
         _useCase = useCase;
         _pathResolver = pathResolver;
@@ -114,8 +121,25 @@ public sealed class MainViewModel : ViewModelBase
 
         Statistics = new StatisticsViewModel();
         Library = new LibraryViewModel(libraryService);
-        Preferences = UserPreferences.Load();
+        Preferences = preferences;
         ApplyPreferences(Preferences);
+
+        Player = new PlayerViewModel(
+            deviceProvider,
+            libraryService,
+            playerSyncService,
+            Preferences,
+            getLibraryRoot: () => OutputDirectory.Trim(),
+            getFolderTemplate: () => FolderTemplate.Trim(),
+            getVerifyCopies: () => VerifyCopies,
+            setInputDirectory: dir => InputDirectory = dir,
+            appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
+
+        Player.ComparisonUpdated += (_, summary) => OnPlayerComparisonUpdated(summary);
+        Player.DevicesChanged += (_, names) =>
+        {
+            PlayerBannerText = $"オーディオプレイヤーを検出しました: {names}";
+        };
 
         LogView = CollectionViewSource.GetDefaultView(Logs);
         LogView.Filter = FilterLog;
@@ -147,6 +171,13 @@ public sealed class MainViewModel : ViewModelBase
         KeepDuplicateCommand        = new RelayCommand(KeepDuplicate);
         RecycleDuplicateCommand     = new RelayCommand(RecycleDuplicate);
         RecycleAllDuplicatesCommand = new RelayCommand(RecycleAllDuplicates, () => DuplicateGroups.Any(g => g.Files.Any(f => f.CanRecycle)));
+        OpenPlayerAndScanCommand    = new AsyncRelayCommand(async () =>
+        {
+            PlayerBannerText = string.Empty;
+            OpenPlayerTabRequested?.Invoke(this, EventArgs.Empty);
+            await Player.ScanAndCompareAsync();
+        });
+        DismissPlayerBannerCommand  = new RelayCommand(() => PlayerBannerText = string.Empty);
 
         Statistics.LoadHistory(_history);
     }
@@ -154,6 +185,11 @@ public sealed class MainViewModel : ViewModelBase
     public UserPreferences Preferences { get; }
     public StatisticsViewModel Statistics { get; }
     public LibraryViewModel Library { get; }
+    public PlayerViewModel Player { get; }
+
+    public string PlayerBannerText { get => _playerBannerText; private set => SetField(ref _playerBannerText, value); }
+    public ICommand OpenPlayerAndScanCommand { get; }
+    public ICommand DismissPlayerBannerCommand { get; }
 
     public RangeObservableCollection<LogEntry> Logs { get; } = [];
     public ICollectionView LogView { get; }
@@ -192,7 +228,7 @@ public sealed class MainViewModel : ViewModelBase
         new(LogLevel.Warning, "注意・エラーのみ"),
         new(LogLevel.Error,   "エラーのみ"),
     ];
-    public IReadOnlyList<string> AssetFilters { get; } = ["すべて", "整理予定", "処理済み", "スキップ", "重複", "対象外", "エラー"];
+    public IReadOnlyList<string> AssetFilters { get; } = ["すべて", "整理予定", "処理済み", "スキップ", "重複", "対象外", "エラー", "プレイヤー転送済み", "プレイヤー未転送"];
 
     // コマンド
     public ICommand StartCommand { get; }
@@ -448,7 +484,11 @@ public sealed class MainViewModel : ViewModelBase
             SummaryErrors     = result.TotalErrors;
             LastRunText       = $"最終実行: {DateTime.Now:HH:mm:ss} ({OrganizeUseCase.ModeLabel(result.Mode)})";
 
-            Assets.ReplaceAll(result.Assets.Select(a => new TrackAssetViewModel(a)));
+            Assets.ReplaceAll(result.Assets.Select(a =>
+            {
+                var presence = FindAssetPresence(a, Player.LastSummary);
+                return new TrackAssetViewModel(a, presence);
+            }));
             OnPropertyChanged(nameof(AssetCountText));
 
             foreach (var g in result.DuplicateGroups)
@@ -476,6 +516,26 @@ public sealed class MainViewModel : ViewModelBase
             _cts = null;
             CommandManager.InvalidateRequerySuggested();
         }
+    }
+
+    private void OnPlayerComparisonUpdated(PlayerComparisonSummary? summary)
+    {
+        Library.ApplyDeviceComparison(summary);
+        foreach (var vm in Assets)
+            vm.ApplyDevicePresence(FindAssetPresence(vm.Asset, summary));
+        AssetsView.Refresh();
+        OnPropertyChanged(nameof(AssetCountText));
+    }
+
+    private static DevicePresence FindAssetPresence(TrackAsset a, PlayerComparisonSummary? summary)
+    {
+        if (summary == null) return DevicePresence.Empty;
+        if (!string.IsNullOrEmpty(a.OutputPath))
+        {
+            var byOut = summary.FindPresence(a.OutputPath, a.FileSize);
+            if (byOut.IsTransferred) return byOut;
+        }
+        return summary.FindPresence(a.SourcePath, a.FileSize);
     }
 
     private void OnProgress(OrganizeProgress p)

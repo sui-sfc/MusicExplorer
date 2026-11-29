@@ -313,7 +313,7 @@ public sealed class FileOperator : IFileOperator
         try { File.SetCreationTimeUtc(dest, source.CreationTimeUtc); } catch { }
     }
 
-    internal static string Numbered(string path, int n)
+    public static string Numbered(string path, int n)
     {
         var dir = Path.GetDirectoryName(path)!;
         var name = Path.GetFileNameWithoutExtension(path);

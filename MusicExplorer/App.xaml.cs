@@ -58,6 +58,7 @@ public partial class App : WpfApplication
 
     private static void ConfigureServices(IServiceCollection services)
     {
+        services.AddSingleton(_ => UserPreferences.Load());
         services.AddSingleton(_ => new MappingConfigProvider(MappingConfig.DefaultPath));
         services.AddSingleton<INormalizer>(sp => new Normalizer(sp.GetRequiredService<MappingConfigProvider>()));
         services.AddSingleton<IPathResolver, PathResolver>();
@@ -71,6 +72,10 @@ public partial class App : WpfApplication
         services.AddSingleton<UndoService>();
         services.AddSingleton<LibraryService>();
         services.AddSingleton<IOrganizeUseCase, OrganizeUseCase>();
+        services.AddSingleton<IDeviceProvider>(sp => new CompositeDeviceProvider(
+            new Presentation.Services.MtpDeviceProvider(sp.GetRequiredService<IFileOperator>()),
+            new RemovableDriveProvider(() => sp.GetRequiredService<UserPreferences>().CustomDeviceStorages, sp.GetRequiredService<IFileOperator>())));
+        services.AddSingleton<PlayerSyncService>();
 
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();

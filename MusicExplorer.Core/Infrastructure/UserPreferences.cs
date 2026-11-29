@@ -46,6 +46,11 @@ public sealed class UserPreferences
     public int SelectedTab     { get; set; }
     public double LibraryPreviewWidth { get; set; } = 360;
 
+    /// <summary>手動登録したオーディオプレイヤーのストレージ（内蔵・microSD 等）</summary>
+    public List<Domain.Entities.RegisteredDeviceStorage> CustomDeviceStorages { get; set; } = [];
+    /// <summary>プレイヤーから PC へ取り込むときの既定保存先フォルダ</summary>
+    public string PlayerPullDirectory { get; set; } = string.Empty;
+
     public static UserPreferences Load(string? path = null)
     {
         path ??= DefaultPath;

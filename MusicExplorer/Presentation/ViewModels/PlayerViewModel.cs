@@ -1,0 +1,637 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows.Data;
+using System.Windows.Input;
+using MusicExplorer.Application;
+using MusicExplorer.Domain.Entities;
+using MusicExplorer.Domain.Enums;
+using MusicExplorer.Infrastructure;
+using MusicExplorer.Presentation.Converters;
+using MusicExplorer.Presentation.Services;
+
+namespace MusicExplorer.Presentation.ViewModels;
+
+/// <summary>プレイヤーの 1 ストレージカード（内蔵 / microSD / USB / 登録フォルダ）</summary>
+public sealed class DeviceStorageItemViewModel : ViewModelBase
+{
+    private bool _isIncluded = true;
+    private int? _scannedTrackCount;
+
+    public IDeviceStorage Storage { get; }
+    public bool IsCustomRegistered { get; }
+
+    public DeviceStorageItemViewModel(IDeviceStorage storage, bool isCustomRegistered)
+    {
+        Storage = storage;
+        IsCustomRegistered = isCustomRegistered;
+    }
+
+    public DeviceStorageInfo Info => Storage.Info;
+    public string Id => Info.Id;
+    public string DeviceName => Info.DeviceName;
+    public string StorageName => Info.StorageName;
+    public string DisplayLabel => Info.DisplayLabel;
+    public string KindDisplay => Info.KindDisplay;
+    public DeviceStorageKind Kind => Info.Kind;
+    public string ConnectionBadge => Info.Connection == DeviceConnectionKind.Mtp ? "MTP" : "USB / フォルダ";
+    public string FullLabel => $"{Info.DeviceName} — {Info.StorageName} ({Info.DisplayLabel})";
+
+    public double UsedRatio => Info.UsedRatio;
+    public bool HasCapacityInfo => Info.TotalBytes > 0;
+    public string CapacityText => Info.TotalBytes > 0
+        ? $"空き {FileSizeConverter.Format(Info.FreeBytes)} / {FileSizeConverter.Format(Info.TotalBytes)}"
+        : Info.RootPath;
+
+    public bool IsIncluded
+    {
+        get => _isIncluded;
+        set => SetField(ref _isIncluded, value);
+    }
+
+    public int? ScannedTrackCount
+    {
+        get => _scannedTrackCount;
+        set
+        {
+            if (SetField(ref _scannedTrackCount, value))
+                OnPropertyChanged(nameof(TrackCountText));
+        }
+    }
+
+    public string TrackCountText => ScannedTrackCount.HasValue
+        ? $"{ScannedTrackCount.Value:N0} 曲"
+        : "未スキャン";
+
+    public override string ToString() => FullLabel;
+}
+
+/// <summary>「プレイヤー」タブの比較一覧の 1 行</summary>
+public sealed class PlayerComparisonRowViewModel : ViewModelBase
+{
+    private bool _isSelected;
+
+    public PlayerComparisonItem Item { get; }
+
+    public PlayerComparisonRowViewModel(PlayerComparisonItem item) => Item = item;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetField(ref _isSelected, value);
+    }
+
+    public DeviceSyncStatus SyncStatus => Item.SyncStatus;
+    public string StatusDisplay => Item.SyncStatus switch
+    {
+        DeviceSyncStatus.Transferred              => $"転送済み ({Item.Presence.BadgeText})",
+        DeviceSyncStatus.DuplicatedAcrossStorages => $"複数重複 ({Item.Presence.BadgeText})",
+        DeviceSyncStatus.DeviceOnly               => $"プレイヤーのみ ({Item.DeviceOnlyFile?.StorageLabel ?? ""})",
+        _ => "未転送",
+    };
+
+    public string StorageBadge => Item.StorageBadge;
+    public string Artist => Item.Artist;
+    public string Album => Item.Album;
+    public string Title => Item.Title;
+    public string QualitySpec => Item.Spec != "-" ? $"{Item.Format} {Item.Spec}" : Item.Format;
+    public long FileSize => Item.FileSize;
+    public string FileSizeText => FileSizeConverter.Format(Item.FileSize);
+    public string LocationPath => Item.LocationPath;
+    public bool IsOnInternal => Item.Presence.IsOnInternal || Item.DeviceOnlyFile?.StorageKind == DeviceStorageKind.Internal;
+    public bool IsOnMicroSd => Item.Presence.Matches.Any(m => m.StorageKind == DeviceStorageKind.MicroSd)
+                               || Item.DeviceOnlyFile?.StorageKind == DeviceStorageKind.MicroSd;
+
+    public bool Matches(string filter, string search)
+    {
+        bool ok = filter switch
+        {
+            "転送済み（どこかにあり）" => SyncStatus is DeviceSyncStatus.Transferred or DeviceSyncStatus.DuplicatedAcrossStorages,
+            "未転送"                     => SyncStatus == DeviceSyncStatus.NotTransferred,
+            "内蔵にある"                 => IsOnInternal,
+            "microSD にある"             => IsOnMicroSd,
+            "複数ストレージに重複"       => SyncStatus == DeviceSyncStatus.DuplicatedAcrossStorages,
+            "プレイヤーのみ（PC未登録）" => SyncStatus == DeviceSyncStatus.DeviceOnly,
+            _ => true,
+        };
+        if (!ok) return false;
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        var q = search.Trim();
+        return Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || Artist.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || Album.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || Item.FileName.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || StorageBadge.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || LocationPath.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>「プレイヤー」タブ全体の ViewModel（複数ストレージ検出・転送状況比較・内蔵からのコピー・PCからの転送）</summary>
+public sealed class PlayerViewModel : ViewModelBase
+{
+    private readonly IDeviceProvider _deviceProvider;
+    private readonly LibraryService _libraryService;
+    private readonly PlayerSyncService _syncService;
+    private readonly UserPreferences _preferences;
+    private readonly Func<string> _getLibraryRoot;
+    private readonly Func<string> _getFolderTemplate;
+    private readonly Func<bool> _getVerifyCopies;
+    private readonly Action<string> _setInputDirectory;
+    private readonly Action<IReadOnlyList<LogEntry>> _appendLogs;
+
+    private bool _isBusy;
+    private string _statusText = "オーディオプレイヤーを USB 接続するか、内蔵 / microSD フォルダを追加して「スキャンして比較」を押してください。";
+    private string _pullDirectory = string.Empty;
+    private bool _copyCompanions = true;
+    private bool _setInputAfterPull;
+    private string _pullScope = "プレイヤーのみ（PC未登録曲）";
+    private DeviceStorageItemViewModel? _pullSourceStorage;
+    private DeviceStorageItemViewModel? _transferTargetStorage;
+    private string _filter = "すべて";
+    private string _search = string.Empty;
+
+    private int _totalLibraryTracks, _transferredCount, _notTransferredCount, _duplicatedCount, _deviceOnlyCount;
+    private bool _hasComparison;
+    private PlayerComparisonSummary? _lastSummary;
+    private CancellationTokenSource? _cts;
+
+    public event EventHandler<PlayerComparisonSummary?>? ComparisonUpdated;
+    public event EventHandler<string>? DevicesChanged;
+
+    public PlayerViewModel(
+        IDeviceProvider deviceProvider,
+        LibraryService libraryService,
+        PlayerSyncService syncService,
+        UserPreferences preferences,
+        Func<string> getLibraryRoot,
+        Func<string> getFolderTemplate,
+        Func<bool> getVerifyCopies,
+        Action<string> setInputDirectory,
+        Action<IReadOnlyList<LogEntry>> appendLogs)
+    {
+        _deviceProvider = deviceProvider;
+        _libraryService = libraryService;
+        _syncService = syncService;
+        _preferences = preferences;
+        _getLibraryRoot = getLibraryRoot;
+        _getFolderTemplate = getFolderTemplate;
+        _getVerifyCopies = getVerifyCopies;
+        _setInputDirectory = setInputDirectory;
+        _appendLogs = appendLogs;
+
+        _pullDirectory = preferences.PlayerPullDirectory;
+
+        RowsView = CollectionViewSource.GetDefaultView(Rows);
+        RowsView.Filter = obj => obj is PlayerComparisonRowViewModel row && row.Matches(_filter, _search);
+
+        RefreshDevicesCommand       = new AsyncRelayCommand(() => RefreshDevicesAsync(notify: false), () => !IsBusy);
+        ScanAndCompareCommand       = new AsyncRelayCommand(ScanAndCompareAsync, () => !IsBusy && Storages.Any(s => s.IsIncluded));
+        StopCommand                 = new RelayCommand(() => _cts?.Cancel(), () => IsBusy);
+        AddInternalFolderCommand    = new AsyncRelayCommand(() => AddManualStorageAsync(DeviceStorageKind.Internal, "内蔵ストレージのフォルダを選択"), () => !IsBusy);
+        AddMicroSdFolderCommand     = new AsyncRelayCommand(() => AddManualStorageAsync(DeviceStorageKind.MicroSd, "microSD / 外部ストレージのフォルダを選択"), () => !IsBusy);
+        RemoveStorageCommand        = new AsyncRelayCommand(RemoveStorageAsync, p => !IsBusy && p is DeviceStorageItemViewModel { IsCustomRegistered: true });
+        BrowsePullDirectoryCommand  = new RelayCommand(() => { if (Dialogs.PickFolder("コピー先の PC フォルダを選択", PullDirectory) is { } d) PullDirectory = d; });
+        OpenPullDirectoryCommand    = new RelayCommand(() => Shell.OpenFolder(PullDirectory), () => Directory.Exists(PullDirectory));
+        CopyFromStorageToPcCommand  = new AsyncRelayCommand(CopyFromStorageToPcAsync, () => !IsBusy && PullSourceStorage != null && HasComparison);
+        CopyBetweenStoragesCommand  = new AsyncRelayCommand(CopyBetweenStoragesAsync, () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
+        TransferToPlayerCommand     = new AsyncRelayCommand(TransferToPlayerAsync, () => !IsBusy && TransferTargetStorage != null && HasComparison);
+        SelectAllVisibleCommand     = new RelayCommand(() => { foreach (PlayerComparisonRowViewModel r in RowsView) r.IsSelected = true; });
+        ClearSelectionCommand       = new RelayCommand(() => { foreach (var r in Rows) r.IsSelected = false; });
+        OpenRowFileCommand          = new RelayCommand(p => { if (p is PlayerComparisonRowViewModel r && File.Exists(r.LocationPath)) Shell.OpenWithDefaultApp(r.LocationPath); });
+        ShowRowInExplorerCommand    = new RelayCommand(p => { if (p is PlayerComparisonRowViewModel r && !string.IsNullOrEmpty(r.LocationPath)) Shell.ShowInExplorer(r.LocationPath); });
+    }
+
+    public ObservableCollection<DeviceStorageItemViewModel> Storages { get; } = [];
+    public RangeObservableCollection<PlayerComparisonRowViewModel> Rows { get; } = [];
+    public ICollectionView RowsView { get; }
+
+    public IReadOnlyList<string> FilterOptions { get; } =
+    [
+        "すべて",
+        "転送済み（どこかにあり）",
+        "未転送",
+        "内蔵にある",
+        "microSD にある",
+        "複数ストレージに重複",
+        "プレイヤーのみ（PC未登録）",
+    ];
+
+    public IReadOnlyList<string> PullScopeOptions { get; } =
+    [
+        "プレイヤーのみ（PC未登録曲）",
+        "チェックした曲",
+        "このストレージの全曲",
+    ];
+
+    public ICommand RefreshDevicesCommand { get; }
+    public ICommand ScanAndCompareCommand { get; }
+    public ICommand StopCommand { get; }
+    public ICommand AddInternalFolderCommand { get; }
+    public ICommand AddMicroSdFolderCommand { get; }
+    public ICommand RemoveStorageCommand { get; }
+    public ICommand BrowsePullDirectoryCommand { get; }
+    public ICommand OpenPullDirectoryCommand { get; }
+    public ICommand CopyFromStorageToPcCommand { get; }
+    public ICommand CopyBetweenStoragesCommand { get; }
+    public ICommand TransferToPlayerCommand { get; }
+    public ICommand SelectAllVisibleCommand { get; }
+    public ICommand ClearSelectionCommand { get; }
+    public ICommand OpenRowFileCommand { get; }
+    public ICommand ShowRowInExplorerCommand { get; }
+
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set { if (SetField(ref _isBusy, value)) { OnPropertyChanged(nameof(IsIdle)); CommandManager.InvalidateRequerySuggested(); } }
+    }
+    public bool IsIdle => !IsBusy;
+    public bool HasStorages => Storages.Count > 0;
+    public bool HasComparison { get => _hasComparison; private set { if (SetField(ref _hasComparison, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public PlayerComparisonSummary? LastSummary => _lastSummary;
+
+    public string StatusText { get => _statusText; private set => SetField(ref _statusText, value); }
+    public string PullDirectory
+    {
+        get => _pullDirectory;
+        set
+        {
+            if (SetField(ref _pullDirectory, value))
+            {
+                _preferences.PlayerPullDirectory = value;
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+    }
+    public bool CopyCompanions { get => _copyCompanions; set => SetField(ref _copyCompanions, value); }
+    public bool SetInputAfterPull { get => _setInputAfterPull; set => SetField(ref _setInputAfterPull, value); }
+    public string PullScope { get => _pullScope; set => SetField(ref _pullScope, value); }
+
+    public DeviceStorageItemViewModel? PullSourceStorage
+    {
+        get => _pullSourceStorage;
+        set { if (SetField(ref _pullSourceStorage, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
+
+    public DeviceStorageItemViewModel? TransferTargetStorage
+    {
+        get => _transferTargetStorage;
+        set { if (SetField(ref _transferTargetStorage, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
+
+    public string Filter { get => _filter; set { if (SetField(ref _filter, value)) { RowsView.Refresh(); OnPropertyChanged(nameof(VisibleCountText)); } } }
+    public string Search { get => _search; set { if (SetField(ref _search, value)) { RowsView.Refresh(); OnPropertyChanged(nameof(VisibleCountText)); } } }
+    public string VisibleCountText => Rows.Count == 0 ? "" : $"{RowsView.Cast<object>().Count():N0} / {Rows.Count:N0} 件";
+
+    public int TotalLibraryTracks  { get => _totalLibraryTracks;  private set => SetField(ref _totalLibraryTracks, value); }
+    public int TransferredCount    { get => _transferredCount;    private set => SetField(ref _transferredCount, value); }
+    public int NotTransferredCount { get => _notTransferredCount; private set => SetField(ref _notTransferredCount, value); }
+    public int DuplicatedCount     { get => _duplicatedCount;     private set => SetField(ref _duplicatedCount, value); }
+    public int DeviceOnlyCount     { get => _deviceOnlyCount;     private set => SetField(ref _deviceOnlyCount, value); }
+
+    public async Task RefreshDevicesAsync(bool notify = false)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            var prevIds = Storages.Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var prevPullId = PullSourceStorage?.Id;
+            var prevTargetId = TransferTargetStorage?.Id;
+
+            var discovered = await _deviceProvider.DiscoverStoragesAsync();
+            var customPaths = _preferences.CustomDeviceStorages
+                .Where(c => !string.IsNullOrWhiteSpace(c.Path))
+                .Select(c => "fs:" + PathUtil.NormalizeDirectory(c.Path))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            Storages.Clear();
+            foreach (var s in discovered)
+                Storages.Add(new DeviceStorageItemViewModel(s, customPaths.Contains(s.Info.Id)));
+
+            OnPropertyChanged(nameof(HasStorages));
+
+            // コピー元は「内蔵ストレージ」を自動優先、転送先は microSD（なければ先頭）を自動優先
+            PullSourceStorage = Storages.FirstOrDefault(s => s.Id == prevPullId)
+                ?? Storages.FirstOrDefault(s => s.Kind == DeviceStorageKind.Internal)
+                ?? Storages.FirstOrDefault();
+
+            TransferTargetStorage = Storages.FirstOrDefault(s => s.Id == prevTargetId)
+                ?? Storages.FirstOrDefault(s => s.Kind == DeviceStorageKind.MicroSd)
+                ?? Storages.FirstOrDefault(s => s.Id != PullSourceStorage?.Id)
+                ?? Storages.FirstOrDefault();
+
+            if (Storages.Count == 0)
+            {
+                StatusText = "接続中のオーディオプレイヤーが見つかりませんでした。USB 接続（ファイル転送 / MTP モード）するか、下のボタンからフォルダを登録してください。";
+            }
+            else
+            {
+                var summary = string.Join(" / ", Storages.Select(s => $"{s.DeviceName} [{s.DisplayLabel}]"));
+                StatusText = $"{Storages.Count} 件のストレージを検出しました: {summary}";
+
+                if (notify)
+                {
+                    var newlyAdded = Storages.Where(s => !prevIds.Contains(s.Id)).ToList();
+                    if (newlyAdded.Count > 0)
+                    {
+                        var names = string.Join("・", newlyAdded.Select(s => $"{s.DeviceName}（{s.DisplayLabel}）"));
+                        DevicesChanged?.Invoke(this, names);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task AddManualStorageAsync(DeviceStorageKind kind, string title)
+    {
+        var path = Dialogs.PickFolder(title, null);
+        if (path == null) return;
+
+        var norm = PathUtil.NormalizeDirectory(path);
+        var defaultName = kind == DeviceStorageKind.Internal ? "内蔵" : "microSD";
+        if (!_preferences.CustomDeviceStorages.Any(c => PathUtil.PathEquals(c.Path, norm)))
+        {
+            _preferences.CustomDeviceStorages.Add(new RegisteredDeviceStorage
+            {
+                Name = defaultName,
+                Path = norm,
+                Kind = kind,
+            });
+            _preferences.Save();
+        }
+        await RefreshDevicesAsync(notify: false);
+    }
+
+    private async Task RemoveStorageAsync(object? param)
+    {
+        if (param is not DeviceStorageItemViewModel item || !item.IsCustomRegistered) return;
+        _preferences.CustomDeviceStorages.RemoveAll(c => PathUtil.PathEquals(c.Path, item.Info.RootPath));
+        _preferences.Save();
+        await RefreshDevicesAsync(notify: false);
+    }
+
+    public async Task ScanAndCompareAsync()
+    {
+        if (IsBusy) return;
+        var selected = Storages.Where(s => s.IsIncluded).ToList();
+        if (selected.Count == 0)
+        {
+            Dialogs.Info("比較するストレージにチェックを入れてください。");
+            return;
+        }
+
+        IsBusy = true;
+        _cts = new CancellationTokenSource();
+        try
+        {
+            StatusText = "PC ライブラリを読み込んでいます...";
+            var libTracks = await _libraryService.LoadAsync(_cts.Token);
+            var existingLib = libTracks.Where(t => t.Exists && t.Asset.Status != AssetStatus.Duplicate).ToList();
+
+            var progress = new Progress<string>(msg => StatusText = msg);
+            var summary = await _syncService.CompareAsync(
+                existingLib,
+                selected.Select(s => s.Storage).ToList(),
+                _getLibraryRoot(),
+                progress,
+                _cts.Token);
+
+            _lastSummary = summary;
+            foreach (var st in Storages)
+            {
+                st.ScannedTrackCount = summary.TrackCountByStorage.TryGetValue(st.Id, out var c) ? c : null;
+            }
+
+            TotalLibraryTracks  = summary.TotalLibraryTracks;
+            TransferredCount    = summary.TransferredCount;
+            NotTransferredCount = summary.NotTransferredCount;
+            DuplicatedCount     = summary.DuplicatedAcrossStoragesCount;
+            DeviceOnlyCount     = summary.DeviceOnlyCount;
+            HasComparison       = true;
+
+            Rows.ReplaceAll(summary.Items.Select(i => new PlayerComparisonRowViewModel(i)));
+            RowsView.Refresh();
+            OnPropertyChanged(nameof(VisibleCountText));
+
+            StatusText = $"比較完了: ライブラリ {summary.TotalLibraryTracks:N0} 曲中 転送済み {summary.TransferredCount:N0} 曲 / 未転送 {summary.NotTransferredCount:N0} 曲"
+                + (summary.DuplicatedAcrossStoragesCount > 0 ? $" / 複数ストレージ重複 {summary.DuplicatedAcrossStoragesCount:N0} 曲" : "")
+                + (summary.DeviceOnlyCount > 0 ? $" / プレイヤーのみ {summary.DeviceOnlyCount:N0} 曲" : "");
+
+            ComparisonUpdated?.Invoke(this, summary);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "スキャンを中断しました。";
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"プレイヤーのスキャンに失敗しました:\n{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+            _cts?.Dispose();
+            _cts = null;
+        }
+    }
+
+    private async Task CopyFromStorageToPcAsync()
+    {
+        if (IsBusy || PullSourceStorage == null || _lastSummary == null) return;
+        if (string.IsNullOrWhiteSpace(PullDirectory))
+        {
+            var picked = Dialogs.PickFolder("コピー先の PC フォルダを選択", null);
+            if (picked == null) return;
+            PullDirectory = picked;
+        }
+
+        var tracks = ResolvePullTargets(PullSourceStorage.Id);
+        if (tracks.Count == 0)
+        {
+            Dialogs.Info($"コピー対象の曲がありません（対象: {PullScope}）。");
+            return;
+        }
+
+        if (!Dialogs.Confirm(
+            $"{PullSourceStorage.DeviceName}（{PullSourceStorage.StorageName}）から {tracks.Count:N0} 曲を PC へコピーしますか？\n\nコピー先: {PullDirectory}\n※既存ファイルは上書きしません。",
+            "ストレージからのコピー確認"))
+            return;
+
+        IsBusy = true;
+        _cts = new CancellationTokenSource();
+        try
+        {
+            _preferences.Save();
+            var progress = new Progress<DeviceTransferProgress>(p => StatusText = p.Message);
+            var res = await _syncService.CopyFromStorageToPcAsync(
+                PullSourceStorage.Storage,
+                tracks,
+                PullDirectory.Trim(),
+                CopyCompanions,
+                _getVerifyCopies(),
+                progress,
+                _cts.Token);
+
+            _appendLogs(res.Log);
+            StatusText = $"コピー完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
+
+            if (SetInputAfterPull && res.CopiedTracks > 0)
+                _setInputDirectory(PullDirectory.Trim());
+
+            Dialogs.Info(StatusText, "コピー完了");
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "コピーを中断しました。";
+        }
+        finally
+        {
+            IsBusy = false;
+            _cts?.Dispose();
+            _cts = null;
+        }
+    }
+
+    private async Task CopyBetweenStoragesAsync()
+    {
+        if (IsBusy || PullSourceStorage == null || TransferTargetStorage == null || _lastSummary == null) return;
+        if (PullSourceStorage.Id == TransferTargetStorage.Id) return;
+
+        var tracks = ResolvePullTargets(PullSourceStorage.Id);
+        if (tracks.Count == 0)
+        {
+            Dialogs.Info($"コピー対象の曲がありません（対象: {PullScope}）。");
+            return;
+        }
+
+        if (!Dialogs.Confirm(
+            $"{PullSourceStorage.FullLabel}\n  ↓\n{TransferTargetStorage.FullLabel}\n\n{tracks.Count:N0} 曲をコピーしますか？（既存ファイルは上書きしません）",
+            "ストレージ間コピーの確認"))
+            return;
+
+        IsBusy = true;
+        _cts = new CancellationTokenSource();
+        try
+        {
+            var progress = new Progress<DeviceTransferProgress>(p => StatusText = p.Message);
+            var res = await _syncService.CopyBetweenStoragesAsync(
+                PullSourceStorage.Storage,
+                TransferTargetStorage.Storage,
+                tracks,
+                CopyCompanions,
+                _getVerifyCopies(),
+                progress,
+                _cts.Token);
+
+            _appendLogs(res.Log);
+            StatusText = $"ストレージ間コピー完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
+            Dialogs.Info(StatusText, "コピー完了");
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "コピーを中断しました。";
+        }
+        finally
+        {
+            IsBusy = false;
+            _cts?.Dispose();
+            _cts = null;
+        }
+
+        await ScanAndCompareAsync();
+    }
+
+    private async Task TransferToPlayerAsync()
+    {
+        if (IsBusy || TransferTargetStorage == null || _lastSummary == null) return;
+
+        var checkedRows = Rows.Where(r => r.IsSelected && r.Item.LibraryTrack != null).Select(r => r.Item.LibraryTrack!).ToList();
+        var targets = checkedRows.Count > 0
+            ? checkedRows
+            : RowsView.Cast<PlayerComparisonRowViewModel>()
+                .Where(r => r.SyncStatus == DeviceSyncStatus.NotTransferred && r.Item.LibraryTrack != null)
+                .Select(r => r.Item.LibraryTrack!)
+                .ToList();
+
+        if (targets.Count == 0)
+        {
+            Dialogs.Info("転送対象の未転送曲がありません（個別に転送したい曲はチェックを入れてください）。");
+            return;
+        }
+
+        var modeNote = checkedRows.Count > 0 ? $"チェックした {targets.Count:N0} 曲" : $"表示中の未転送 {targets.Count:N0} 曲";
+        if (!Dialogs.Confirm(
+            $"{modeNote} を {TransferTargetStorage.FullLabel} へ転送しますか？\n（歌詞・ジャケットも一緒に転送: {(CopyCompanions ? "オン" : "オフ")}）",
+            "プレイヤーへの転送確認"))
+            return;
+
+        IsBusy = true;
+        _cts = new CancellationTokenSource();
+        try
+        {
+            var progress = new Progress<DeviceTransferProgress>(p => StatusText = p.Message);
+            var res = await _syncService.TransferLibraryToStorageAsync(
+                targets,
+                TransferTargetStorage.Storage,
+                _getLibraryRoot(),
+                _getFolderTemplate(),
+                CopyCompanions,
+                _getVerifyCopies(),
+                progress,
+                _cts.Token);
+
+            _appendLogs(res.Log);
+            StatusText = $"転送完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
+            Dialogs.Info(StatusText, "転送完了");
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "転送を中断しました。";
+        }
+        finally
+        {
+            IsBusy = false;
+            _cts?.Dispose();
+            _cts = null;
+        }
+
+        await ScanAndCompareAsync();
+    }
+
+    private List<DeviceTrackFile> ResolvePullTargets(string sourceStorageId)
+    {
+        if (_lastSummary == null) return [];
+
+        if (PullScope == "チェックした曲")
+        {
+            return Rows.Where(r => r.IsSelected)
+                .SelectMany(r => r.Item.DeviceOnlyFile != null
+                    ? new[] { r.Item.DeviceOnlyFile }
+                    : r.Item.Presence.Matches)
+                .Where(f => string.Equals(f.StorageId, sourceStorageId, StringComparison.OrdinalIgnoreCase))
+                .GroupBy(f => f.FullPath, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .ToList();
+        }
+
+        if (PullScope == "このストレージの全曲")
+        {
+            return _lastSummary.Items
+                .SelectMany(i => i.DeviceOnlyFile != null ? new[] { i.DeviceOnlyFile } : i.Presence.Matches)
+                .Where(f => string.Equals(f.StorageId, sourceStorageId, StringComparison.OrdinalIgnoreCase))
+                .GroupBy(f => f.FullPath, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .ToList();
+        }
+
+        // 既定: プレイヤーのみ（PC未登録曲）
+        return _lastSummary.Items
+            .Where(i => i.SyncStatus == DeviceSyncStatus.DeviceOnly && i.DeviceOnlyFile != null
+                        && string.Equals(i.DeviceOnlyFile.StorageId, sourceStorageId, StringComparison.OrdinalIgnoreCase))
+            .Select(i => i.DeviceOnlyFile!)
+            .ToList();
+    }
+}

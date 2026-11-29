@@ -6,11 +6,17 @@ using MusicExplorer.Presentation.Converters;
 namespace MusicExplorer.Presentation.ViewModels;
 
 /// <summary>「ファイル一覧」タブの 1 行</summary>
-public sealed class TrackAssetViewModel
+public sealed class TrackAssetViewModel : ViewModelBase
 {
+    private DevicePresence _devicePresence = DevicePresence.Empty;
+
     public TrackAsset Asset { get; }
 
-    public TrackAssetViewModel(TrackAsset asset) => Asset = asset;
+    public TrackAssetViewModel(TrackAsset asset, DevicePresence? devicePresence = null)
+    {
+        Asset = asset;
+        if (devicePresence != null) _devicePresence = devicePresence;
+    }
 
     public AssetStatus Status => Asset.Status;
     public string StatusDisplay => StatusText(Asset.Status);
@@ -27,6 +33,18 @@ public sealed class TrackAssetViewModel
     public string SourcePath => Asset.SourcePath;
     public string Message => Asset.ErrorMessage ?? string.Empty;
 
+    public DevicePresence DevicePresence => _devicePresence;
+    public DeviceSyncStatus DeviceSyncStatus => _devicePresence.SyncStatus;
+    public bool IsTransferredOnDevice => _devicePresence.IsTransferred;
+    public string DeviceBadgeText => _devicePresence.IsTransferred ? "✓ " + _devicePresence.BadgeText : "";
+
+    public void ApplyDevicePresence(DevicePresence presence)
+    {
+        if (ReferenceEquals(_devicePresence, presence)) return;
+        _devicePresence = presence;
+        OnPropertiesChanged(nameof(DevicePresence), nameof(DeviceSyncStatus), nameof(IsTransferredOnDevice), nameof(DeviceBadgeText));
+    }
+
     public string CompanionsText
     {
         get
@@ -42,8 +60,19 @@ public sealed class TrackAssetViewModel
 
     public bool Matches(string filter, string search)
     {
-        if (filter != "すべて" && !StatusDisplay.StartsWith(filter, StringComparison.Ordinal))
+        if (filter == "プレイヤー転送済み")
+        {
+            if (!IsTransferredOnDevice) return false;
+        }
+        else if (filter == "プレイヤー未転送")
+        {
+            if (IsTransferredOnDevice) return false;
+        }
+        else if (filter != "すべて" && !StatusDisplay.StartsWith(filter, StringComparison.Ordinal))
+        {
             return false;
+        }
+
         if (string.IsNullOrWhiteSpace(search)) return true;
         var q = search.Trim();
         return FileName.Contains(q, StringComparison.OrdinalIgnoreCase)
@@ -51,6 +80,7 @@ public sealed class TrackAssetViewModel
             || Album.Contains(q, StringComparison.OrdinalIgnoreCase)
             || Title.Contains(q, StringComparison.OrdinalIgnoreCase)
             || QualitySpec.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || DeviceBadgeText.Contains(q, StringComparison.OrdinalIgnoreCase)
             || SourcePath.Contains(q, StringComparison.OrdinalIgnoreCase)
             || OutputPath.Contains(q, StringComparison.OrdinalIgnoreCase)
             || Message.Contains(q, StringComparison.OrdinalIgnoreCase);

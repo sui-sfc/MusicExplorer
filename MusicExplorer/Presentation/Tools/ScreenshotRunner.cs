@@ -65,9 +65,10 @@ internal static class ScreenshotRunner
             await vm.StartAsync();
 
             var tabs = (TabControl)window.FindName("MainTabs");
+            // タブの並び: 実行ログ(0) / ファイル一覧(1) / ライブラリ(2) / プレイヤー(3) / 統計(4) / 重複(5) / ヘルプ(6)
             (int Tab, string Name)[] shots =
             [
-                (0, "01-log"), (1, "02-files"), (2, "07-library"), (3, "03-statistics"), (4, "04-duplicates"),
+                (0, "01-log"), (1, "02-files"), (2, "07-library"), (3, "08-player"), (4, "03-statistics"), (5, "04-duplicates"),
             ];
             foreach (var (tab, name) in shots)
             {
@@ -85,7 +86,7 @@ internal static class ScreenshotRunner
                     vm.Library.Selected = vm.Library.Rows.FirstOrDefault()?.FirstOrDefault();
                     await Settle(window, 2500);
                 }
-                if (tab == 4) await Settle(window, 1500);
+                if (tab == 5) await Settle(window, 1500);
                 Save(window, Path.Combine(outputDir, name + ".png"));
             }
 

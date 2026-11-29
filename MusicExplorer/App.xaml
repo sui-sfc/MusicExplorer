@@ -17,8 +17,10 @@
             <conv:LogLevelToBrushConverter      x:Key="LogLevelToBrush"/>
             <conv:OperationModeDisplayConverter x:Key="ModeDisplay"/>
             <conv:QualityFilterDisplayConverter x:Key="QualityFilterDisplay"/>
-            <conv:QualityTierToBrushConverter   x:Key="QualityTierToBrush"/>
-            <conv:BoolToVisibilityConverter     x:Key="BoolToVis"/>
+            <conv:QualityTierToBrushConverter      x:Key="QualityTierToBrush"/>
+            <conv:DeviceSyncStatusToBrushConverter x:Key="DeviceSyncToBrush"/>
+            <conv:DeviceSyncStatusToBadgeBrushConverter x:Key="DeviceSyncToBadge"/>
+            <conv:BoolToVisibilityConverter        x:Key="BoolToVis"/>
             <conv:FileSizeConverter             x:Key="FileSize"/>
 
             <SolidColorBrush x:Key="AccentBrush"   Color="#2563EB"/>

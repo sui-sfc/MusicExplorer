@@ -21,14 +21,22 @@ public sealed class LibraryItemViewModel : ViewModelBase
     private ImageSource? _thumbnail;
     private bool _thumbnailRequested;
     private bool _isSelected;
+    private Domain.Entities.DevicePresence _devicePresence;
 
     public LibraryTrack Track { get; }
 
-    public LibraryItemViewModel(LibraryTrack track, Func<int> decodeWidth)
+    public LibraryItemViewModel(LibraryTrack track, Func<int> decodeWidth, Domain.Entities.DevicePresence? devicePresence = null)
     {
         Track = track;
         _decodeWidth = decodeWidth;
+        _devicePresence = devicePresence ?? Domain.Entities.DevicePresence.Empty;
     }
+
+    public Domain.Entities.DevicePresence DevicePresence => _devicePresence;
+    public DeviceSyncStatus DeviceSyncStatus => _devicePresence.SyncStatus;
+    public bool IsTransferredOnDevice => _devicePresence.IsTransferred;
+    public bool IsDuplicatedOnDevice => _devicePresence.IsDuplicatedAcrossStorages;
+    public string DeviceBadgeText => _devicePresence.BadgeText;
 
     public string Title => Track.Title;
     public string FileName => Track.FileName;
@@ -60,7 +68,9 @@ public sealed class LibraryItemViewModel : ViewModelBase
     public string Stars => Track.Rating > 0 ? new string('★', Track.Rating) : string.Empty;
 
     public string Tooltip =>
-        $"{Track.Title}\n{Track.AlbumArtist} / {Track.Album}\n{Track.Format} {Track.Spec}\n{Track.CurrentPath}";
+        $"{Track.Title}\n{Track.AlbumArtist} / {Track.Album}\n{Track.Format} {Track.Spec}"
+        + (IsTransferredOnDevice ? $"\nプレイヤー: {_devicePresence.DetailText}" : "")
+        + $"\n{Track.CurrentPath}";
 
     public bool IsSelected
     {
@@ -117,6 +127,8 @@ public sealed class LibraryViewModel : ViewModelBase
     private bool _onlyWithoutArtwork;
     private bool _includeDuplicates;
     private bool _includeMissing;
+    private string _deviceFilter = "プレイヤー: すべて";
+    private Domain.Entities.PlayerComparisonSummary? _deviceSummary;
 
     private LibraryItemViewModel? _selected;
     private ImageSource? _preview;
@@ -149,6 +161,14 @@ public sealed class LibraryViewModel : ViewModelBase
     public ObservableCollection<FacetChoice<string?>> Formats { get; } = [];
     public ObservableCollection<FacetChoice<int>> Ratings { get; } = [];
 
+    public IReadOnlyList<string> DeviceFilters { get; } =
+    [
+        "プレイヤー: すべて",
+        "転送済み（どこかにあり）",
+        "未転送のみ",
+        "複数ストレージ重複のみ",
+    ];
+
     public IReadOnlyList<KeyValuePair<LibrarySort, string>> Sorts { get; } =
     [
         new(LibrarySort.ArtistAlbumTrack, "アーティスト・アルバム順"),
@@ -177,6 +197,7 @@ public sealed class LibraryViewModel : ViewModelBase
     public FacetChoice<string?>? Format { get => _format; set { if (SetField(ref _format, value)) ApplyFilters(); } }
     public FacetChoice<int>? Rating     { get => _rating; set { if (SetField(ref _rating, value)) ApplyFilters(); } }
     public LibrarySort Sort             { get => _sort;   set { if (SetField(ref _sort, value)) ApplyFilters(); } }
+    public string DeviceFilter          { get => _deviceFilter; set { if (SetField(ref _deviceFilter, value)) ApplyFilters(); } }
     public string YearFromText          { get => _yearFromText; set { if (SetField(ref _yearFromText, value)) ApplyFilters(); } }
     public string YearToText            { get => _yearToText;   set { if (SetField(ref _yearToText, value)) ApplyFilters(); } }
     public string Search                { get => _search; set { if (SetField(ref _search, value)) ApplyFilters(); } }
@@ -184,6 +205,14 @@ public sealed class LibraryViewModel : ViewModelBase
     public bool OnlyWithoutArtwork      { get => _onlyWithoutArtwork; set { if (SetField(ref _onlyWithoutArtwork, value)) ApplyFilters(); } }
     public bool IncludeDuplicates       { get => _includeDuplicates; set { if (SetField(ref _includeDuplicates, value)) ApplyFilters(); } }
     public bool IncludeMissing          { get => _includeMissing; set { if (SetField(ref _includeMissing, value)) ApplyFilters(); } }
+    public bool HasDeviceComparison     => _deviceSummary != null;
+
+    public void ApplyDeviceComparison(Domain.Entities.PlayerComparisonSummary? summary)
+    {
+        _deviceSummary = summary;
+        OnPropertyChanged(nameof(HasDeviceComparison));
+        if (_loaded) ApplyFilters();
+    }
 
     public double ThumbnailSize
     {
@@ -351,17 +380,37 @@ public sealed class LibraryViewModel : ViewModelBase
         var matched = LibraryService.Filter(_all, criteria);
         var prevPath = _selected?.CurrentPath;
         int DecodeWidth() => ArtworkLoader.BucketWidth(ThumbnailSize);
-        _filtered = matched.Select(t => new LibraryItemViewModel(t, DecodeWidth)).ToList();
 
+        var items = matched.Select(t =>
+        {
+            var presence = _deviceSummary?.FindPresence(t.CurrentPath, t.Asset.FileSize) ?? Domain.Entities.DevicePresence.Empty;
+            return new LibraryItemViewModel(t, DecodeWidth, presence);
+        });
+
+        if (_deviceSummary != null)
+        {
+            items = _deviceFilter switch
+            {
+                "転送済み（どこかにあり）" => items.Where(i => i.IsTransferredOnDevice),
+                "未転送のみ"                 => items.Where(i => !i.IsTransferredOnDevice),
+                "複数ストレージ重複のみ"     => items.Where(i => i.IsDuplicatedOnDevice),
+                _ => items,
+            };
+        }
+
+        _filtered = items.ToList();
         RebuildRows();
 
-        var totalBytes = matched.Sum(t => t.Asset.FileSize);
-        var totalSec = matched.Sum(t => t.Asset.Metadata?.DurationSeconds ?? 0);
+        var totalBytes = _filtered.Sum(i => i.Track.Asset.FileSize);
+        var totalSec = _filtered.Sum(i => i.Track.Asset.Metadata?.DurationSeconds ?? 0);
+        int transferredShown = _deviceSummary != null ? _filtered.Count(i => i.IsTransferredOnDevice) : 0;
+        var playerNote = _deviceSummary != null ? $" / 転送済み {transferredShown:N0} 曲" : "";
+
         Status = _all.Count == 0
             ? "まだ楽曲がありません。DRY_RUN または COPY / MOVE を実行するとここに表示されます。"
-            : matched.Count == 0
+            : _filtered.Count == 0
                 ? $"条件に一致する楽曲がありません（全 {_all.Count:N0} 曲）"
-                : $"{matched.Count:N0} / {_all.Count:N0} 曲  （{FileSizeConverter.Format(totalBytes)} / 合計 {AudioFormats.FormatTotalDuration(totalSec)}）";
+                : $"{_filtered.Count:N0} / {_all.Count:N0} 曲  （{FileSizeConverter.Format(totalBytes)} / 合計 {AudioFormats.FormatTotalDuration(totalSec)}{playerNote}）";
 
         Selected = prevPath != null ? _filtered.FirstOrDefault(x => string.Equals(x.CurrentPath, prevPath, StringComparison.OrdinalIgnoreCase)) : null;
         OnPropertyChanged(nameof(HasTracks));
@@ -465,6 +514,8 @@ public sealed class LibraryViewModel : ViewModelBase
         if (t.HasCueSheet) companions.Add("CUE");
         if (t.HasRipLog) companions.Add("LOG");
         details.Add(new("付属情報", companions.Count > 0 ? string.Join(" / ", companions) : "なし"));
+        if (_deviceSummary != null)
+            details.Add(new("プレイヤー転送", item.DevicePresence.DetailText));
         details.Add(new("場所", t.CurrentPath));
 
         SelectedDetails = details;
@@ -505,6 +556,7 @@ public sealed class LibraryViewModel : ViewModelBase
             _quality = Qualities.FirstOrDefault();
             _format  = Formats.FirstOrDefault();
             _rating  = Ratings.FirstOrDefault();
+            _deviceFilter = "プレイヤー: すべて";
             _yearFromText = string.Empty;
             _yearToText   = string.Empty;
             _search       = string.Empty;
@@ -513,7 +565,7 @@ public sealed class LibraryViewModel : ViewModelBase
             _includeDuplicates  = false;
             _includeMissing     = false;
             OnPropertiesChanged(nameof(Artist), nameof(Album), nameof(Genre), nameof(Quality), nameof(Format),
-                nameof(Rating), nameof(YearFromText), nameof(YearToText), nameof(Search),
+                nameof(Rating), nameof(DeviceFilter), nameof(YearFromText), nameof(YearToText), nameof(Search),
                 nameof(OnlyWithLyrics), nameof(OnlyWithoutArtwork), nameof(IncludeDuplicates), nameof(IncludeMissing));
         }
         finally

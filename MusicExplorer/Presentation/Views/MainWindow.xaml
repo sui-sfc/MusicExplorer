@@ -297,6 +297,23 @@
                 </Grid>
             </Border>
 
+            <!-- ======================= オーディオプレイヤー検出バナー ======================= -->
+            <Border DockPanel.Dock="Top" Background="#ECFDF5" BorderBrush="#10B981" BorderThickness="1" CornerRadius="8"
+                    Padding="12,8" Margin="0,0,0,8"
+                    Visibility="{Binding PlayerBannerText, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Content="転送状況をスキャン" Appearance="Primary" Icon="{ui:SymbolIcon ArrowSync24}"
+                                   Padding="10,4" Margin="0,0,6,0" Command="{Binding OpenPlayerAndScanCommand}"/>
+                        <Button Content="閉じる" Style="{StaticResource SmallButton}" Command="{Binding DismissPlayerBannerCommand}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:SymbolIcon Symbol="Headphones24" Foreground="#047857" Margin="0,0,8,0"/>
+                        <TextBlock Text="{Binding PlayerBannerText}" FontWeight="SemiBold" Foreground="#065F46" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- ======================= 進捗 ======================= -->
             <Border DockPanel.Dock="Top" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="14,8" Margin="0,0,0,8">
@@ -428,12 +445,23 @@
                                 </Style>
                             </DataGrid.RowStyle>
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="状態" Binding="{Binding StatusDisplay}" Width="140"/>
-                                <DataGridTextColumn Header="アーティスト" Binding="{Binding Artist}" Width="135"/>
-                                <DataGridTextColumn Header="アルバム" Binding="{Binding Album}" Width="145"/>
-                                <DataGridTextColumn Header="曲名" Binding="{Binding Title}" Width="150"/>
-                                <DataGridTextColumn Header="音質 / 形式" Binding="{Binding QualitySpec}" Width="130"/>
-                                <DataGridTextColumn Header="付属" Binding="{Binding CompanionsText}" Width="125"/>
+                                <DataGridTextColumn Header="状態" Binding="{Binding StatusDisplay}" Width="135"/>
+                                <DataGridTemplateColumn Header="プレイヤー" Width="118" SortMemberPath="DeviceBadgeText">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="4" Padding="6,1" Margin="2" HorizontalAlignment="Left"
+                                                    Background="{Binding DeviceSyncStatus, Converter={StaticResource DeviceSyncToBadge}}"
+                                                    Visibility="{Binding IsTransferredOnDevice, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{Binding DeviceBadgeText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="アーティスト" Binding="{Binding Artist}" Width="130"/>
+                                <DataGridTextColumn Header="アルバム" Binding="{Binding Album}" Width="140"/>
+                                <DataGridTextColumn Header="曲名" Binding="{Binding Title}" Width="145"/>
+                                <DataGridTextColumn Header="音質 / 形式" Binding="{Binding QualitySpec}" Width="125"/>
+                                <DataGridTextColumn Header="付属" Binding="{Binding CompanionsText}" Width="115"/>
                                 <DataGridTextColumn Header="サイズ" Binding="{Binding FileSizeText}" Width="72" SortMemberPath="FileSize"/>
                                 <DataGridTextColumn Header="保存先" Binding="{Binding OutputPath}" Width="*"/>
                             </DataGrid.Columns>
@@ -451,13 +479,16 @@
                     </TabItem.Header>
                     <DockPanel DataContext="{Binding Library}">
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,2">
-                            <ComboBox Width="195" Margin="0,0,6,4" ItemsSource="{Binding Artists}" SelectedItem="{Binding Artist}" ToolTip="アーティストで絞り込む"/>
-                            <ComboBox Width="195" Margin="0,0,6,4" ItemsSource="{Binding Albums}" SelectedItem="{Binding Album}" ToolTip="アルバムで絞り込む"/>
-                            <ComboBox Width="145" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}" ToolTip="ジャンルで絞り込む"/>
-                            <ComboBox Width="145" Margin="0,0,6,4" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" ToolTip="音質ティアで絞り込む"/>
-                            <ComboBox Width="130" Margin="0,0,6,4" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" ToolTip="フォーマットで絞り込む"/>
-                            <ComboBox Width="125" Margin="0,0,6,4" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"/>
-                            <ComboBox Width="195" Margin="0,0,6,4" ItemsSource="{Binding Sorts}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                            <ComboBox Width="185" Margin="0,0,6,4" ItemsSource="{Binding Artists}" SelectedItem="{Binding Artist}" ToolTip="アーティストで絞り込む"/>
+                            <ComboBox Width="185" Margin="0,0,6,4" ItemsSource="{Binding Albums}" SelectedItem="{Binding Album}" ToolTip="アルバムで絞り込む"/>
+                            <ComboBox Width="135" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}" ToolTip="ジャンルで絞り込む"/>
+                            <ComboBox Width="135" Margin="0,0,6,4" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" ToolTip="音質ティアで絞り込む"/>
+                            <ComboBox Width="120" Margin="0,0,6,4" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" ToolTip="フォーマットで絞り込む"/>
+                            <ComboBox Width="115" Margin="0,0,6,4" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"/>
+                            <ComboBox Width="170" Margin="0,0,6,4" ItemsSource="{Binding DeviceFilters}" SelectedItem="{Binding DeviceFilter}"
+                                      Visibility="{Binding HasDeviceComparison, Converter={StaticResource BoolToVis}}"
+                                      ToolTip="オーディオプレイヤー（内蔵 / microSD）への転送状態で絞り込む"/>
+                            <ComboBox Width="185" Margin="0,0,6,4" ItemsSource="{Binding Sorts}" DisplayMemberPath="Value" SelectedValuePath="Key"
                                       SelectedValue="{Binding Sort}"/>
                         </WrapPanel>
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
@@ -572,6 +603,16 @@
                                                                 <Setter Property="BorderBrush" Value="Transparent"/>
                                                                 <Setter Property="Background" Value="Transparent"/>
                                                                 <Style.Triggers>
+                                                                    <!-- プレイヤー（内蔵 / microSD のどこか）に転送済みなら緑で明示ハイライト -->
+                                                                    <DataTrigger Binding="{Binding IsTransferredOnDevice}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="#10B981"/>
+                                                                        <Setter Property="Background" Value="#ECFDF5"/>
+                                                                    </DataTrigger>
+                                                                    <!-- 複数ストレージ重複ならアンバーで注意ハイライト -->
+                                                                    <DataTrigger Binding="{Binding IsDuplicatedOnDevice}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="#F59E0B"/>
+                                                                        <Setter Property="Background" Value="#FFFBEB"/>
+                                                                    </DataTrigger>
                                                                     <Trigger Property="IsMouseOver" Value="True">
                                                                         <Setter Property="Background" Value="#F1F5F9"/>
                                                                     </Trigger>
@@ -594,6 +635,12 @@
                                                                 <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4" CornerRadius="3"
                                                                         Padding="5,1" Background="{Binding QualityTier, Converter={StaticResource QualityTierToBrush}}">
                                                                     <TextBlock Text="{Binding QualityBadge}" Foreground="White" FontSize="10" FontWeight="Bold"/>
+                                                                </Border>
+                                                                <!-- 転送済みストレージバッジ（内蔵 / microSD / 内蔵 + microSD） -->
+                                                                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4" CornerRadius="3"
+                                                                        Padding="5,1" Background="{Binding DeviceSyncStatus, Converter={StaticResource DeviceSyncToBadge}}"
+                                                                        Visibility="{Binding IsTransferredOnDevice, Converter={StaticResource BoolToVis}}">
+                                                                    <TextBlock Text="{Binding DeviceBadgeText}" Foreground="White" FontSize="10" FontWeight="Bold"/>
                                                                 </Border>
                                                                 <TextBlock Text="{Binding Stars}" Foreground="#FACC15" FontSize="13"
                                                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,3">
@@ -681,6 +728,204 @@
                                 </Grid>
                             </Border>
                         </Grid>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- プレイヤー（内蔵＋microSD 複数ストレージ比較・取り込み・転送） -->
+                <TabItem x:Name="PlayerTab">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Headphones24" Margin="0,0,6,0"/>
+                            <TextBlock Text="プレイヤー"/>
+                            <Border Background="#15803D" CornerRadius="8" Padding="6,0" Margin="4,0,0,0"
+                                    Visibility="{Binding Player.Storages.Count, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding Player.Storages.Count}" Foreground="White" FontSize="11"/>
+                            </Border>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <DockPanel DataContext="{Binding Player}">
+                        <!-- 上部: ストレージ一覧と検出・スキャン操作 -->
+                        <Border DockPanel.Dock="Top" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:Button Content="選択ストレージをスキャンして比較" Appearance="Primary" Icon="{ui:SymbolIcon ArrowSync24}"
+                                                   Padding="12,5" Command="{Binding ScanAndCompareCommand}"/>
+                                        <ui:Button Content="再検出" Icon="{ui:SymbolIcon PlugConnected24}" Padding="10,5" Margin="6,0,0,0"
+                                                   Command="{Binding RefreshDevicesCommand}" ToolTip="MTP（Walkman / Astell&amp;Kern / FiiO 等）および USB / SD ドライブを再検出します"/>
+                                        <Button Content="停止" Style="{StaticResource SmallButton}" Command="{Binding StopCommand}"
+                                                Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+                                    </StackPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="+ 内蔵フォルダを追加" Style="{StaticResource SmallButton}" Command="{Binding AddInternalFolderCommand}"
+                                                ToolTip="任意のドライブやフォルダを「内蔵ストレージ」として登録します"/>
+                                        <Button Content="+ microSD フォルダを追加" Style="{StaticResource SmallButton}" Command="{Binding AddMicroSdFolderCommand}"
+                                                ToolTip="SD カードリーダーや任意のフォルダを「microSD」として登録します"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- 接続中ストレージカード一覧 -->
+                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                <ItemsControl ItemsSource="{Binding Storages}" Visibility="{Binding HasStorages, Converter={StaticResource BoolToVis}}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:DeviceStorageItemViewModel}">
+                                            <Border Width="265" Margin="0,0,8,4" Padding="8,6" CornerRadius="6"
+                                                    BorderBrush="#CBD5E1" BorderThickness="1" Background="#F8FAFC">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Content="×" Padding="4,0" MinWidth="20" FontSize="11"
+                                                                Visibility="{Binding IsCustomRegistered, Converter={StaticResource BoolToVis}}"
+                                                                Command="{Binding DataContext.RemoveStorageCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                CommandParameter="{Binding}" ToolTip="手動登録を解除"/>
+                                                        <Border DockPanel.Dock="Right" CornerRadius="4" Padding="5,1" Margin="4,0" Background="#1E293B" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding ConnectionBadge}" Foreground="White" FontSize="9.5" FontWeight="SemiBold"/>
+                                                        </Border>
+                                                        <CheckBox IsChecked="{Binding IsIncluded}" Margin="0,0,4,0">
+                                                            <TextBlock Text="{Binding DisplayLabel}" FontWeight="Bold"/>
+                                                        </CheckBox>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding DeviceName}" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+                                                    <DockPanel Margin="0,2,0,0">
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TrackCountText}" FontWeight="SemiBold" FontSize="11" Foreground="#2563EB"/>
+                                                        <TextBlock Text="{Binding StorageName}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                                                    </DockPanel>
+                                                    <ProgressBar Height="5" Margin="0,4,0,2" Minimum="0" Maximum="1" Value="{Binding UsedRatio, Mode=OneWay}"
+                                                                 Visibility="{Binding HasCapacityInfo, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding CapacityText}" Style="{StaticResource Hint}" FontSize="10.5" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- KPI サマリー -->
+                        <UniformGrid DockPanel.Dock="Top" Rows="1" Columns="5" Margin="0,0,0,6"
+                                     Visibility="{Binding HasComparison, Converter={StaticResource BoolToVis}}">
+                            <Border Style="{StaticResource Tile}" Background="#2563EB" Padding="8,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding TotalLibraryTracks, StringFormat={}{0:N0}}" Style="{StaticResource TileValue}" FontSize="19"/>
+                                    <TextBlock Text="PC ライブラリ総曲数" Style="{StaticResource TileLabel}" FontSize="11"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Tile}" Background="#15803D" Padding="8,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding TransferredCount, StringFormat={}{0:N0}}" Style="{StaticResource TileValue}" FontSize="19"/>
+                                    <TextBlock Text="転送済み（いずれか）" Style="{StaticResource TileLabel}" FontSize="11"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Tile}" Background="#475569" Padding="8,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding NotTransferredCount, StringFormat={}{0:N0}}" Style="{StaticResource TileValue}" FontSize="19"/>
+                                    <TextBlock Text="未転送" Style="{StaticResource TileLabel}" FontSize="11"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Tile}" Background="#D97706" Padding="8,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding DuplicatedCount, StringFormat={}{0:N0}}" Style="{StaticResource TileValue}" FontSize="19"/>
+                                    <TextBlock Text="複数ストレージ重複" Style="{StaticResource TileLabel}" FontSize="11"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Tile}" Background="#0284C7" Padding="8,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding DeviceOnlyCount, StringFormat={}{0:N0}}" Style="{StaticResource TileValue}" FontSize="19"/>
+                                    <TextBlock Text="プレイヤーのみ（PC未登録）" Style="{StaticResource TileLabel}" FontSize="11"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- 内蔵ストレージからのコピー & PC からの転送パネル -->
+                        <Border DockPanel.Dock="Top" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,6"
+                                IsEnabled="{Binding IsIdle}" Visibility="{Binding HasStorages, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <!-- 内蔵ストレージ等からのコピー -->
+                                <WrapPanel Margin="0,0,0,4">
+                                    <TextBlock Text="コピー元:" Style="{StaticResource FieldLabel}" FontWeight="SemiBold"/>
+                                    <ComboBox Width="210" ItemsSource="{Binding Storages}" SelectedItem="{Binding PullSourceStorage}" Margin="0,0,8,2"/>
+                                    <TextBlock Text="対象:" Style="{StaticResource FieldLabel}"/>
+                                    <ComboBox Width="190" ItemsSource="{Binding PullScopeOptions}" SelectedItem="{Binding PullScope}" Margin="0,0,8,2"/>
+                                    <TextBlock Text="PC 保存先:" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox Width="200" Text="{Binding PullDirectory, UpdateSourceTrigger=LostFocus}" Margin="0,0,2,2"
+                                             ToolTip="内蔵ストレージ等から PC へコピーする保存先フォルダ"/>
+                                    <Button Content="参照" Style="{StaticResource SmallButton}" Margin="4,0,0,2" Command="{Binding BrowsePullDirectoryCommand}"/>
+                                    <Button Content="開く" Style="{StaticResource SmallButton}" Margin="4,0,6,2" Command="{Binding OpenPullDirectoryCommand}"/>
+                                    <ui:Button Content="PC へコピー" Icon="{ui:SymbolIcon ArrowDownload24}" Padding="10,4" Margin="0,0,6,2"
+                                               Command="{Binding CopyFromStorageToPcCommand}"
+                                               ToolTip="選択したコピー元（内蔵ストレージ等）の曲を PC へ安全にコピーします（上書き禁止）"/>
+                                    <ui:Button Content="別ストレージへコピー" Icon="{ui:SymbolIcon ArrowSwap24}" Padding="10,4" Margin="0,0,0,2"
+                                               Command="{Binding CopyBetweenStoragesCommand}"
+                                               ToolTip="コピー元（内蔵等）から右の転送先ストレージ（microSD 等）へ直接コピーします"/>
+                                </WrapPanel>
+                                <!-- PC → プレイヤー転送 & 共通オプション -->
+                                <WrapPanel>
+                                    <TextBlock Text="転送先:" Style="{StaticResource FieldLabel}" FontWeight="SemiBold"/>
+                                    <ComboBox Width="210" ItemsSource="{Binding Storages}" SelectedItem="{Binding TransferTargetStorage}" Margin="0,0,8,0"/>
+                                    <ui:Button Content="PC から未転送 / チェック曲を転送" Icon="{ui:SymbolIcon ArrowUpload24}" Padding="10,4" Margin="0,0,14,0"
+                                               Command="{Binding TransferToPlayerCommand}"
+                                               ToolTip="チェックした曲（チェック無しなら表示中の未転送曲すべて）を転送先ストレージへ転送します"/>
+                                    <CheckBox Content="歌詞・ジャケットも一緒にコピー/転送" IsChecked="{Binding CopyCompanions}"/>
+                                    <CheckBox Content="PC へコピー後、そのフォルダを「整理する音楽」にセット" IsChecked="{Binding SetInputAfterPull}"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 絞り込みバー -->
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="False">
+                            <TextBlock Text="表示" Style="{StaticResource FieldLabel}"/>
+                            <ComboBox Width="195" ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}"/>
+                            <TextBlock Text="検索" Style="{StaticResource FieldLabel}" Margin="12,0,6,0"/>
+                            <TextBox Width="220" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=250}"
+                                     ToolTip="曲名・アーティスト・アルバム・ストレージ名・パスで絞り込み"/>
+                            <Button Content="表示中を全選択" Style="{StaticResource SmallButton}" Command="{Binding SelectAllVisibleCommand}"/>
+                            <Button Content="選択解除" Style="{StaticResource SmallButton}" Command="{Binding ClearSelectionCommand}"/>
+                            <TextBlock Text="{Binding VisibleCountText}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        </DockPanel>
+
+                        <!-- 比較結果一覧 -->
+                        <DataGrid x:Name="PlayerGrid" ItemsSource="{Binding RowsView}" AutoGenerateColumns="False"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEF2F7"
+                                  BorderBrush="{StaticResource BorderBrush}" SelectionMode="Single"
+                                  EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling" CanUserAddRows="False">
+                            <DataGrid.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="再生（PC / ローカル）" Command="{Binding OpenRowFileCommand}"
+                                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                    <MenuItem Header="エクスプローラーで表示" Command="{Binding ShowRowInExplorerCommand}"
+                                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                </ContextMenu>
+                            </DataGrid.ContextMenu>
+                            <DataGrid.RowStyle>
+                                <Style TargetType="DataGridRow">
+                                    <Setter Property="Background" Value="{Binding SyncStatus, Converter={StaticResource DeviceSyncToBrush}}"/>
+                                </Style>
+                            </DataGrid.RowStyle>
+                            <DataGrid.Columns>
+                                <DataGridCheckBoxColumn Header="選択" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="46"/>
+                                <DataGridTemplateColumn Header="転送状況 / ストレージ" Width="175" SortMemberPath="StatusDisplay">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="4" Padding="7,1" Margin="2" HorizontalAlignment="Left"
+                                                    Background="{Binding SyncStatus, Converter={StaticResource DeviceSyncToBadge}}">
+                                                <TextBlock Text="{Binding StatusDisplay}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="アーティスト" Binding="{Binding Artist}" IsReadOnly="True" Width="140"/>
+                                <DataGridTextColumn Header="アルバム" Binding="{Binding Album}" IsReadOnly="True" Width="150"/>
+                                <DataGridTextColumn Header="曲名" Binding="{Binding Title}" IsReadOnly="True" Width="170"/>
+                                <DataGridTextColumn Header="音質 / 形式" Binding="{Binding QualitySpec}" IsReadOnly="True" Width="125"/>
+                                <DataGridTextColumn Header="サイズ" Binding="{Binding FileSizeText}" IsReadOnly="True" Width="74" SortMemberPath="FileSize"/>
+                                <DataGridTextColumn Header="場所" Binding="{Binding LocationPath}" IsReadOnly="True" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </DockPanel>
                 </TabItem>
 

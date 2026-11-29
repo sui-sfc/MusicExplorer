@@ -1,13 +1,22 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using MusicExplorer.Presentation.ViewModels;
 
 namespace MusicExplorer.Presentation.Views;
 
 public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 {
+    private const int WmDeviceChange = 0x0219;
+    private const int DbtDeviceArrival = 0x8000;
+    private const int DbtDeviceRemoveComplete = 0x8004;
+    private const int DbtDevNodesChanged = 0x0007;
+
     private readonly MainViewModel _vm;
+    private readonly DispatcherTimer _deviceRefreshTimer;
+    private HwndSource? _hwndSource;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -15,23 +24,58 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _vm = viewModel;
         DataContext = viewModel;
 
+        _deviceRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+        _deviceRefreshTimer.Tick += async (_, _) =>
+        {
+            _deviceRefreshTimer.Stop();
+            await _vm.Player.RefreshDevicesAsync(notify: true);
+        };
+
         RestoreWindowPlacement();
         viewModel.LogAppended += (_, _) => ScrollLogToEnd();
+        viewModel.OpenPlayerTabRequested += (_, _) => MainTabs.SelectedItem = PlayerTab;
 
         LibraryList.SizeChanged += (_, e) => _vm.Library.SetAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
         LibraryList.PreviewMouseDown += (_, _) => LibraryList.Focus();
         LibraryList.PreviewKeyDown += OnLibraryKeyDown;
         MainTabs.SelectionChanged += (_, e) =>
         {
-            if (e.OriginalSource == MainTabs && MainTabs.SelectedItem == LibraryTab) _ = _vm.Library.EnsureLoadedAsync();
+            if (e.OriginalSource == MainTabs)
+            {
+                if (MainTabs.SelectedItem == LibraryTab) _ = _vm.Library.EnsureLoadedAsync();
+                else if (MainTabs.SelectedItem == PlayerTab && !_vm.Player.HasStorages) _ = _vm.Player.RefreshDevicesAsync(notify: false);
+            }
         };
         Loaded += (_, _) =>
         {
             if (MainTabs.SelectedItem == LibraryTab) _ = _vm.Library.EnsureLoadedAsync();
+            _ = _vm.Player.RefreshDevicesAsync(notify: false);
         };
 
         AddHandler(PreviewDragOverEvent, new DragEventHandler(OnPreviewDragOver), handledEventsToo: true);
         AddHandler(PreviewDropEvent, new DragEventHandler(OnPreviewDrop), handledEventsToo: true);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _hwndSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        _hwndSource?.AddHook(WndProc);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmDeviceChange)
+        {
+            int evt = wParam.ToInt32();
+            if (evt is DbtDeviceArrival or DbtDeviceRemoveComplete or DbtDevNodesChanged)
+            {
+                // USB オーディオプレイヤーの接続・切断をデバウンスして自動再検出
+                _deviceRefreshTimer.Stop();
+                _deviceRefreshTimer.Start();
+            }
+        }
+        return IntPtr.Zero;
     }
 
     private void OnLibraryKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -132,6 +176,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         }
         if (_vm.IsRunning && _vm.StopCommand.CanExecute(null)) _vm.StopCommand.Execute(null);
+
+        _deviceRefreshTimer.Stop();
+        _hwndSource?.RemoveHook(WndProc);
 
         var p = _vm.Preferences;
         var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;

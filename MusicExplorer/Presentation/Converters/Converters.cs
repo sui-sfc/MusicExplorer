@@ -130,6 +130,57 @@ public sealed class QualityTierToBrushConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
+public sealed class DeviceSyncStatusToBrushConverter : IValueConverter
+{
+    private static SolidColorBrush B(string hex)
+    {
+        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        b.Freeze();
+        return b;
+    }
+
+    private static readonly SolidColorBrush Transferred = B("#DCFCE7"); // 転送済み: ミントグリーン
+    private static readonly SolidColorBrush Duplicated  = B("#FEF3C7"); // 複数ストレージ重複: アンバー
+    private static readonly SolidColorBrush DeviceOnly  = B("#E0F2FE"); // プレイヤーのみ: スカイブルー
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
+    {
+        DeviceSyncStatus.Transferred              => Transferred,
+        DeviceSyncStatus.DuplicatedAcrossStorages => Duplicated,
+        DeviceSyncStatus.DeviceOnly               => DeviceOnly,
+        _ => Brushes.Transparent,
+    };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+public sealed class DeviceSyncStatusToBadgeBrushConverter : IValueConverter
+{
+    private static SolidColorBrush B(string hex)
+    {
+        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        b.Freeze();
+        return b;
+    }
+
+    private static readonly SolidColorBrush Transferred = B("#15803D"); // 緑
+    private static readonly SolidColorBrush Duplicated  = B("#D97706"); // アンバー
+    private static readonly SolidColorBrush DeviceOnly  = B("#0284C7"); // ブルー
+    private static readonly SolidColorBrush NotSent     = B("#94A3B8"); // グレー
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
+    {
+        DeviceSyncStatus.Transferred              => Transferred,
+        DeviceSyncStatus.DuplicatedAcrossStorages => Duplicated,
+        DeviceSyncStatus.DeviceOnly               => DeviceOnly,
+        _ => NotSent,
+    };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
 public sealed class BoolToVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
