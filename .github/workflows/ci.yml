@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      commit_screenshots:
+        description: "README 用スクリーンショットを撮り直してコミットする"
+        type: boolean
+        default: true
+      release:
+        description: "Releases に exe を公開する（バージョンは csproj の Version）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  test-linux:
+    name: テスト (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: テスト
+        run: dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+  windows:
+    name: ビルド・テスト・発行 (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: ビルド
+        run: dotnet build MusicExplorer.sln -c Release
+      - name: テスト
+        run: dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+      - name: 発行（単一 exe）
+        run: dotnet publish MusicExplorer/MusicExplorer.csproj -c Release -o publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicExplorer-win-x64
+          path: publish/
+
+      - name: リリースを作成（コミットメッセージに [release] を含むとき、または手動実行で指定したとき）
+        if: (github.event_name == 'workflow_dispatch' && inputs.release) || contains(github.event.head_commit.message, '[release]')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "v" + ([xml](Get-Content MusicExplorer/MusicExplorer.csproj)).Project.PropertyGroup[0].Version
+          Compress-Archive -Path publish/* -DestinationPath MusicExplorer-win-x64.zip
+          $notes = @"
+          ## ダウンロード
+          下の **MusicExplorer-win-x64.zip** をダウンロードして展開し、``MusicExplorer.exe`` をダブルクリックしてください。
+
+          - .NET のインストールや外部ツールの追加は不要です
+          - 「Windows によって PC が保護されました」と表示されたら「詳細情報」→「実行」を押してください
+          "@
+          gh release view $version *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $version MusicExplorer-win-x64.zip --clobber
+            gh release edit $version --notes $notes
+          } else {
+            gh release create $version MusicExplorer-win-x64.zip --target $env:GITHUB_SHA --title "MusicExplorer $version" --notes $notes --latest
+          }
+
+      - name: スクリーンショットを作成
+        if: github.event_name == 'workflow_dispatch' && inputs.commit_screenshots || contains(github.event.head_commit.message, '[screenshots]')
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "docs/images"
+          $p = Start-Process -FilePath "publish/MusicExplorer.exe" -ArgumentList "--screenshots", "`"$out`"" -PassThru -Wait
+          Get-ChildItem $out
+          if (Test-Path "$out/screenshot-error.txt") { Get-Content "$out/screenshot-error.txt"; exit 1 }
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.commit_screenshots || contains(github.event.head_commit.message, '[screenshots]')
+        with:
+          name: screenshots
+          path: docs/images/
+      - name: スクリーンショットをコミット
+        if: github.event_name == 'workflow_dispatch' && inputs.commit_screenshots || contains(github.event.head_commit.message, '[screenshots]')
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs/images
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "docs: README のスクリーンショットを更新 [skip ci]"
+            git pull --rebase origin $env:GITHUB_REF_NAME
+            git push origin HEAD:$env:GITHUB_REF_NAME
+          }

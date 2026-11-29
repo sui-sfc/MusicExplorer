@@ -1,0 +1,131 @@
+using System.Collections.ObjectModel;
+using System.Windows.Media;
+using MusicExplorer.Application;
+using MusicExplorer.Domain.Entities;
+using MusicExplorer.Domain.Enums;
+using MusicExplorer.Presentation.Converters;
+using MusicExplorer.Presentation.Services;
+
+namespace MusicExplorer.Presentation.ViewModels;
+
+/// <summary>重複グループ内の 1 ファイル</summary>
+public sealed class DuplicateFileViewModel : ViewModelBase
+{
+    public DuplicateGroupViewModel Group { get; }
+    public TrackAsset Asset { get; }
+
+    private bool _isKept;
+    private bool _isRemoved;
+    private ImageSource? _thumbnail;
+    private bool _thumbnailRequested;
+
+    public DuplicateFileViewModel(DuplicateGroupViewModel group, TrackAsset asset)
+    {
+        Group = group;
+        Asset = asset;
+        _isKept = asset.IsKeptInDuplicateGroup;
+    }
+
+    public string Path => Asset.SourcePath;
+    public string FileName => Asset.FileName;
+    public string Folder => System.IO.Path.GetDirectoryName(Asset.SourcePath) ?? string.Empty;
+
+    public string Details
+    {
+        get
+        {
+            var parts = new List<string> { $"{Asset.FormatLabel} {Asset.SpecDisplay}", FileSizeConverter.Format(Asset.FileSize) };
+            if (Asset.HasExternalLyrics) parts.Add("歌詞あり");
+            if (Asset.HasExternalArtwork) parts.Add("ジャケあり");
+            if (Asset.HasCueSheet) parts.Add("CUE");
+            return string.Join("  /  ", parts);
+        }
+    }
+
+    public bool IsKept
+    {
+        get => _isKept;
+        set
+        {
+            if (SetField(ref _isKept, value))
+                OnPropertiesChanged(nameof(Badge), nameof(CanSetKept), nameof(CanRecycle));
+        }
+    }
+
+    public bool IsRemoved
+    {
+        get => _isRemoved;
+        set
+        {
+            if (SetField(ref _isRemoved, value))
+                OnPropertiesChanged(nameof(Badge), nameof(CanSetKept), nameof(CanRecycle));
+        }
+    }
+
+    public string Badge => IsRemoved ? "ごみ箱へ移動済み" : IsKept ? "残す" : "余分（重複）";
+    public bool CanSetKept => !IsKept && !IsRemoved;
+    public bool CanRecycle => !IsKept && !IsRemoved;
+
+    public ImageSource? Thumbnail
+    {
+        get
+        {
+            if (!_thumbnailRequested)
+            {
+                _thumbnailRequested = true;
+                _ = LoadThumbnailAsync();
+            }
+            return _thumbnail;
+        }
+        private set => SetField(ref _thumbnail, value);
+    }
+
+    private async Task LoadThumbnailAsync()
+    {
+        var extCover = Asset.AlbumCompanions.FirstOrDefault(c => c.Kind == CompanionKind.Artwork)?.FullPath;
+        var img = await ArtworkLoader.LoadAsync(Asset.SourcePath, extCover, decodeWidth: 240);
+        if (img != null) Thumbnail = img;
+    }
+}
+
+/// <summary>重複グループ（同じ中身のファイル群）</summary>
+public sealed class DuplicateGroupViewModel : ViewModelBase
+{
+    public string GroupId { get; }
+    public ObservableCollection<DuplicateFileViewModel> Files { get; }
+
+    public DuplicateGroupViewModel(DuplicateGroup group)
+    {
+        GroupId = group.GroupId;
+        Files = new ObservableCollection<DuplicateFileViewModel>(
+            group.Files.Select(f => new DuplicateFileViewModel(this, f)));
+    }
+
+    public string Summary
+    {
+        get
+        {
+            int active = Files.Count(f => !f.IsRemoved);
+            long size = Files.Count > 0 ? Files[0].Asset.FileSize : 0;
+            long wasted = size * Math.Max(0, active - 1);
+            var title = Files.FirstOrDefault()?.Asset.Metadata?.Title ?? Files.FirstOrDefault()?.FileName ?? "";
+            return $"{title}  —  {active} ファイル（各 {FileSizeConverter.Format(size)} / 無駄 {FileSizeConverter.Format(wasted)}）";
+        }
+    }
+
+    public void SetKept(DuplicateFileViewModel target)
+    {
+        foreach (var f in Files)
+        {
+            f.IsKept = ReferenceEquals(f, target);
+            f.Asset.IsKeptInDuplicateGroup = f.IsKept;
+            if (f.IsKept && f.Asset.Status == AssetStatus.Duplicate)
+                f.Asset.Status = f.Asset.HasAlbumTags ? AssetStatus.MetadataOk : AssetStatus.PartialMetadata;
+            else if (!f.IsKept && !f.IsRemoved)
+                f.Asset.Status = AssetStatus.Duplicate;
+        }
+        OnPropertyChanged(nameof(Summary));
+    }
+
+    public void NotifyChanged() => OnPropertyChanged(nameof(Summary));
+}
