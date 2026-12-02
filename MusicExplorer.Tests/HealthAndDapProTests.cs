@@ -270,4 +270,74 @@ public sealed class HealthAndDapProTests
         public Task<FileOpResult> CopyToDeviceAsync(string localSourcePath, string deviceRelativePath, bool verifyCopies = true, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task DeleteFromDeviceAsync(string deviceFilePath, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     }
+
+    [Fact]
+    public async Task CueRewrite_OnMove_KeepsOriginalCueAndUndoRestoresEverything()
+    {
+        using var tmp = new TempDir();
+        var input  = tmp.Combine("in");
+        var output = tmp.Combine("out");
+        var albDir = Path.Combine(input, "Alb");
+        var wav = AudioTestFactory.CreateTaggedWav(Path.Combine(albDir, "raw01.wav"),
+            title: "First", artist: "Artist", albumArtist: "Artist", album: "Album",
+            year: 2024, trackNumber: 1, sampleSeed: 11);
+        var cue = Path.Combine(albDir, "album.cue");
+        const string original = "FILE \"raw01.wav\" WAVE\n  TRACK 01 AUDIO\n";
+        File.WriteAllText(cue, original, new UTF8Encoding(false));
+
+        var (useCase, assets, journal, history, undo) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+
+        var res = await useCase.ExecuteAsync(new AppSettings
+        {
+            InputDirectory = input, OutputDirectory = output,
+            FolderTemplate = "{albumartist}/{album}", FileNameTemplate = "{track} - {title}",
+            Mode = OperationMode.Move, IncludeAlbumCompanions = true, ExportEmbeddedCoverArt = false,
+        });
+        Assert.Equal(0, res.TotalErrors);
+
+        var outCue = Path.Combine(output, "Artist", "Album", "album.cue");
+        Assert.Contains("FILE \"01 - First.wav\" WAVE", File.ReadAllText(outCue));
+        Assert.Equal(original, File.ReadAllText(cue)); // 書き換える CUE は MOVE でもコピーにして、元は無傷で残す
+        Assert.False(File.Exists(wav));
+
+        var undoRes = await undo.UndoAsync(res.RunId, output);
+        Assert.Equal(0, undoRes.Failed);
+        Assert.True(File.Exists(wav));
+        Assert.False(File.Exists(outCue));
+        Assert.Equal(original, File.ReadAllText(cue));
+    }
+
+    [Fact]
+    public async Task CueRewrite_InPlace_UndoRestoresOriginalCueContent()
+    {
+        using var tmp = new TempDir();
+        var root   = tmp.Combine("lib");
+        var albDir = Path.Combine(root, "Artist", "Album");
+        var wav = AudioTestFactory.CreateTaggedWav(Path.Combine(albDir, "raw01.wav"),
+            title: "First", artist: "Artist", albumArtist: "Artist", album: "Album",
+            year: 2024, trackNumber: 1, sampleSeed: 12);
+        var cue = Path.Combine(albDir, "album.cue");
+        const string original = "FILE \"raw01.wav\" WAVE\n  TRACK 01 AUDIO\n";
+        File.WriteAllText(cue, original, new UTF8Encoding(false));
+
+        var (useCase, assets, journal, history, undo) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+
+        var res = await useCase.ExecuteAsync(new AppSettings
+        {
+            InputDirectory = root, OutputDirectory = root,
+            FolderTemplate = "{albumartist}/{album}", FileNameTemplate = "{track} - {title}",
+            Mode = OperationMode.Move, AllowInPlaceMove = true,
+            IncludeAlbumCompanions = true, ExportEmbeddedCoverArt = false,
+        });
+        Assert.Equal(0, res.TotalErrors);
+        Assert.True(File.Exists(Path.Combine(albDir, "01 - First.wav")));
+        Assert.Contains("FILE \"01 - First.wav\" WAVE", File.ReadAllText(cue)); // その場で参照を更新
+
+        var undoRes = await undo.UndoAsync(res.RunId, root);
+        Assert.Equal(0, undoRes.Failed);
+        Assert.True(File.Exists(wav));
+        Assert.Equal(original, File.ReadAllText(cue)); // 「元に戻す」で書き換え前の CUE に戻る
+    }
 }
