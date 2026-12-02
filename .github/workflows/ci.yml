@@ -48,19 +48,29 @@ jobs:
           name: MusicExplorer-win-x64
           path: publish/
 
-      - name: リリースを作成（既定のブランチで、手動実行の release を指定したとき）
-        # 公開は既定のブランチでの手動実行だけ（コミットメッセージやマージした PR のタイトルでは公開しない）
-        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref_name == github.event.repository.default_branch
+      - name: リリースを作成（既定のブランチで、未公開のバージョンにリリースノートがあるとき）
+        # 既定のブランチへの push（PR のマージ）で、csproj の Version が未公開かつ docs/releases/vX.Y.Z.md があれば公開する。
+        # 公開済みのバージョンやリリースノートがないときは何もしない。手動実行で release を指定したときは、公開できなければ失敗にする。
+        if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = "v" + ([xml](Get-Content MusicExplorer/MusicExplorer.csproj)).Project.PropertyGroup[0].Version
-          # 公開済みのリリースは上書きしない（バージョンを上げ忘れたら止める）
+          $manual = "${{ github.event_name }}" -eq "workflow_dispatch"
+          # 公開済みのリリースは上書きしない
           gh release view $version *> $null
-          if ($LASTEXITCODE -eq 0) { throw "$version は公開済みです。csproj の Version を上げてから実行してください。" }
+          if ($LASTEXITCODE -eq 0) {
+            if ($manual) { throw "$version は公開済みです。csproj の Version を上げてから実行してください。" }
+            Write-Host "$version は公開済みのため、リリースは作りません。"
+            exit 0
+          }
           $notesFile = "docs/releases/$version.md"
-          if (-not (Test-Path $notesFile)) { throw "リリースノート $notesFile がありません。変更点を書いてから実行してください。" }
+          if (-not (Test-Path $notesFile)) {
+            if ($manual) { throw "リリースノート $notesFile がありません。変更点を書いてから実行してください。" }
+            Write-Host "リリースノート $notesFile がないため、リリースは作りません。"
+            exit 0
+          }
           Compress-Archive -Path publish/* -DestinationPath MusicExplorer-win-x64.zip
           $download = @"
           ## ダウンロード
