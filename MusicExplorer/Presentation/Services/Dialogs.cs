@@ -18,6 +18,12 @@ public static class Dialogs
         return dlg.ShowDialog(Owner) == true ? dlg.FolderName : null;
     }
 
+    public static string? PickFile(string title, string filter)
+    {
+        var dlg = new OpenFileDialog { Title = title, Filter = filter, Multiselect = false };
+        return dlg.ShowDialog(Owner) == true ? dlg.FileName : null;
+    }
+
     public static string? SaveFile(string title, string filter, string fileName)
     {
         var dlg = new SaveFileDialog { Title = title, Filter = filter, FileName = fileName, AddExtension = true };

@@ -21,6 +21,8 @@ public static class TemplateVariables
         new("{conductor}",   "指揮者（クラシック向け）",                                                              "Herbert_von_Karajan"),
         new("{label}",       "レーベル・発売元（マッピング適用後）",                                                  "Blue_Note"),
         new("{catalog}",     "カタログ番号（盤の識別用）",                                                            "UCCU-40001"),
+        new("{series}",      "作品名・シリーズ（Grouping タグ。アニソン・ゲーソン横断整理用）",                       "ペルソナ5"),
+        new("{grouping}",    "グループ / 作品名（{series} の別名）",                                                  "ペルソナ5"),
         new("{disc}",        "ディスク番号（1桁〜）",                                                                 "1"),
         new("{disc0}",       "ディスク番号（2桁ゼロ埋め）",                                                           "01"),
         new("{disc_folder}", "複数枚組のときだけ Disc 1 / Disc 2（1枚組なら自動省略）",                               "Disc 1"),

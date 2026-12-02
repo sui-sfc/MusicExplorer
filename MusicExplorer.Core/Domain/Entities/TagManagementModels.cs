@@ -15,6 +15,11 @@ public sealed class TagPatch
     public string? Conductor     { get; init; }
     public string? Label         { get; init; }
     public string? CatalogNumber { get; init; }
+    public string? Grouping      { get; init; }
+    public string? ReplayGainTrackGain { get; init; }
+    public string? ReplayGainTrackPeak { get; init; }
+    public string? ReplayGainAlbumGain { get; init; }
+    public string? ReplayGainAlbumPeak { get; init; }
     public byte[]? CoverArtBytes { get; init; }
     public string? LyricsText    { get; init; }
     public bool LyricsIsSynced   { get; init; }
@@ -22,7 +27,8 @@ public sealed class TagPatch
     public bool HasAnyTagField =>
         Title != null || Artist != null || AlbumArtist != null || Album != null || Year != null
         || Genre != null || Composer != null || Arranger != null || Lyricist != null
-        || Conductor != null || Label != null || CatalogNumber != null
+        || Conductor != null || Label != null || CatalogNumber != null || Grouping != null
+        || ReplayGainTrackGain != null || ReplayGainAlbumGain != null
         || CoverArtBytes is { Length: > 0 } || LyricsText != null;
 }
 
@@ -41,6 +47,9 @@ public sealed class TagSnapshot
     public string? Conductor     { get; set; }
     public string? Label         { get; set; }
     public string? CatalogNumber { get; set; }
+    public string? Grouping      { get; set; }
+    public string? ReplayGainTrackGain { get; set; }
+    public string? ReplayGainAlbumGain { get; set; }
 }
 
 /// <summary>1 回のバッチタグ変更の実行結果</summary>

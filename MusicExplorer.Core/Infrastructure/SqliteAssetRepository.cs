@@ -59,6 +59,7 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
                 Conductor            TEXT,
                 Label                TEXT,
                 CatalogNumber        TEXT,
+                Grouping             TEXT,
                 Isrc                 TEXT,
                 Comment              TEXT,
                 Rating               INTEGER,
@@ -96,9 +97,10 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
             CREATE INDEX IF NOT EXISTS IX_Tracks_OutputPath ON Tracks(OutputPath);
             CREATE INDEX IF NOT EXISTS IX_Tracks_FullHash ON Tracks(FullHash);
             """);
-        // 既存 DB からの安全なマイグレーション（Arranger / Lyricist 列を追加）
+        // 既存 DB からの安全なマイグレーション（Arranger / Lyricist / Grouping 列を追加）
         EnsureColumn("Tracks", "Arranger", "TEXT");
         EnsureColumn("Tracks", "Lyricist", "TEXT");
+        EnsureColumn("Tracks", "Grouping", "TEXT");
         if (CaseInsensitivePaths)
             Execute(_connection, "CREATE INDEX IF NOT EXISTS IX_Tracks_SourcePath_NoCase ON Tracks(SourcePath COLLATE NOCASE)");
     }
@@ -131,7 +133,7 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
                     INSERT INTO Tracks (
                         SourcePath, FileSize, FileCreatedAt, FileModifiedAt, PartialHash, FullHash, MetadataExtracted,
                         Title, Artist, AlbumArtist, Album, TrackNumber, TrackTotal, DiscNumber, DiscTotal,
-                        Year, OriginalYear, Genre, Composer, Arranger, Lyricist, Conductor, Label, CatalogNumber, Isrc, Comment,
+                        Year, OriginalYear, Genre, Composer, Arranger, Lyricist, Conductor, Label, CatalogNumber, Grouping, Isrc, Comment,
                         Rating, Bpm, IsCompilation, FormatLabel, CodecName, SampleRate, BitDepth, Bitrate,
                         Channels, DurationSeconds, IsLossless, IsVbr, ReplayGainTrackGain, ReplayGainAlbumGain,
                         DynamicRange, HasEmbeddedArt, EmbeddedArtCount, EmbeddedArtMime, HasEmbeddedLyrics,
@@ -141,7 +143,7 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
                     ) VALUES (
                         @SourcePath, @FileSize, @FileCreatedAt, @FileModifiedAt, @PartialHash, @FullHash, @MetadataExtracted,
                         @Title, @Artist, @AlbumArtist, @Album, @TrackNumber, @TrackTotal, @DiscNumber, @DiscTotal,
-                        @Year, @OriginalYear, @Genre, @Composer, @Arranger, @Lyricist, @Conductor, @Label, @CatalogNumber, @Isrc, @Comment,
+                        @Year, @OriginalYear, @Genre, @Composer, @Arranger, @Lyricist, @Conductor, @Label, @CatalogNumber, @Grouping, @Isrc, @Comment,
                         @Rating, @Bpm, @IsCompilation, @FormatLabel, @CodecName, @SampleRate, @BitDepth, @Bitrate,
                         @Channels, @DurationSeconds, @IsLossless, @IsVbr, @ReplayGainTrackGain, @ReplayGainAlbumGain,
                         @DynamicRange, @HasEmbeddedArt, @EmbeddedArtCount, @EmbeddedArtMime, @HasEmbeddedLyrics,
@@ -173,6 +175,7 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
                         Conductor = excluded.Conductor,
                         Label = excluded.Label,
                         CatalogNumber = excluded.CatalogNumber,
+                        Grouping = excluded.Grouping,
                         Isrc = excluded.Isrc,
                         Comment = excluded.Comment,
                         Rating = excluded.Rating,
@@ -310,6 +313,7 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
         Set(cmd, "@Conductor", Db(m?.Conductor));
         Set(cmd, "@Label", Db(m?.Label));
         Set(cmd, "@CatalogNumber", Db(m?.CatalogNumber));
+        Set(cmd, "@Grouping", Db(m?.Grouping));
         Set(cmd, "@Isrc", Db(m?.Isrc));
         Set(cmd, "@Comment", Db(m?.Comment));
         Set(cmd, "@Rating", Db(m?.Rating));
@@ -368,6 +372,7 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
             Conductor           = Str(r, o["Conductor"]),
             Label               = Str(r, o["Label"]),
             CatalogNumber       = Str(r, o["CatalogNumber"]),
+            Grouping            = Str(r, o["Grouping"]),
             Isrc                = Str(r, o["Isrc"]),
             Comment             = Str(r, o["Comment"]),
             Rating              = Int(r, o["Rating"]),

@@ -75,6 +75,11 @@ public partial class App : WpfApplication
         services.AddSingleton<IDeviceProvider>(sp => new CompositeDeviceProvider(
             new Presentation.Services.MtpDeviceProvider(sp.GetRequiredService<IFileOperator>()),
             new RemovableDriveProvider(() => sp.GetRequiredService<UserPreferences>().CustomDeviceStorages, sp.GetRequiredService<IFileOperator>())));
+        services.AddSingleton<ICoverArtOptimizer, Presentation.Services.WindowsCoverArtOptimizer>();
+        services.AddSingleton<IAudioSampleDecoder>(_ => new CompositeAudioSampleDecoder(
+            new Presentation.Services.WindowsAudioSampleDecoder(),
+            new WavPcmSampleDecoder()));
+        services.AddSingleton<ReplayGainAnalyzer>();
         services.AddSingleton<PlayerSyncService>();
         services.AddSingleton<ITagWriter, AtlTagWriter>();
         services.AddSingleton(_ => new TagHistoryRepository(AppPaths.HistoryDatabase));
@@ -82,6 +87,7 @@ public partial class App : WpfApplication
         services.AddSingleton<VocaDbClient>();
         services.AddSingleton<LrclibClient>();
         services.AddSingleton<TagCleanupService>();
+        services.AddSingleton<LibraryHealthService>();
         services.AddSingleton<MetadataEnrichmentService>();
 
         services.AddSingleton<MainViewModel>();

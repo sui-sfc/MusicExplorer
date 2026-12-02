@@ -41,6 +41,9 @@ public sealed partial class AtlTagWriter : ITagWriter
             Conductor     = extracted?.Conductor,
             Label         = extracted?.Label,
             CatalogNumber = extracted?.CatalogNumber,
+            Grouping      = extracted?.Grouping,
+            ReplayGainTrackGain = extracted?.ReplayGainTrackGain,
+            ReplayGainAlbumGain = extracted?.ReplayGainAlbumGain,
         };
     }
 
@@ -119,6 +122,26 @@ public sealed partial class AtlTagWriter : ITagWriter
             SetAdditionalField(track, "CATALOGNUMBER", patch.CatalogNumber!);
             changed = true;
         }
+        if (ShouldSetStr(patch.Grouping, current?.Grouping))
+        {
+            track.Group = patch.Grouping!;
+            SetAdditionalField(track, "GROUPING", patch.Grouping!);
+            changed = true;
+        }
+        if (ShouldSetStr(patch.ReplayGainTrackGain, current?.ReplayGainTrackGain))
+        {
+            SetAdditionalField(track, "REPLAYGAIN_TRACK_GAIN", patch.ReplayGainTrackGain!);
+            if (!string.IsNullOrWhiteSpace(patch.ReplayGainTrackPeak))
+                SetAdditionalField(track, "REPLAYGAIN_TRACK_PEAK", patch.ReplayGainTrackPeak!);
+            changed = true;
+        }
+        if (ShouldSetStr(patch.ReplayGainAlbumGain, current?.ReplayGainAlbumGain))
+        {
+            SetAdditionalField(track, "REPLAYGAIN_ALBUM_GAIN", patch.ReplayGainAlbumGain!);
+            if (!string.IsNullOrWhiteSpace(patch.ReplayGainAlbumPeak))
+                SetAdditionalField(track, "REPLAYGAIN_ALBUM_PEAK", patch.ReplayGainAlbumPeak!);
+            changed = true;
+        }
         if (patch.CoverArtBytes is { Length: > 0 } && (!onlyFillEmpty || current?.HasEmbeddedArt != true))
         {
             var pic = PictureInfo.fromBinaryData(patch.CoverArtBytes, PictureInfo.PIC_TYPE.Front);
@@ -156,10 +179,14 @@ public sealed partial class AtlTagWriter : ITagWriter
         track.Conductor     = snapshot.Conductor ?? string.Empty;
         track.Publisher     = snapshot.Label ?? string.Empty;
         track.CatalogNumber = snapshot.CatalogNumber ?? string.Empty;
+        track.Group         = snapshot.Grouping ?? string.Empty;
 
         SetOrRemoveAdditionalField(track, "ARRANGER", snapshot.Arranger);
         SetOrRemoveAdditionalField(track, "LYRICIST", snapshot.Lyricist);
         SetOrRemoveAdditionalField(track, "CATALOGNUMBER", snapshot.CatalogNumber);
+        SetOrRemoveAdditionalField(track, "GROUPING", snapshot.Grouping);
+        SetOrRemoveAdditionalField(track, "REPLAYGAIN_TRACK_GAIN", snapshot.ReplayGainTrackGain);
+        SetOrRemoveAdditionalField(track, "REPLAYGAIN_ALBUM_GAIN", snapshot.ReplayGainAlbumGain);
 
         return track.Save();
     }

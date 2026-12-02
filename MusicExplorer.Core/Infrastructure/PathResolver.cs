@@ -90,6 +90,8 @@ public sealed partial class PathResolver : IPathResolver
             ["{conductor}"]   = S(m?.Conductor),
             ["{label}"]       = S(label),
             ["{catalog}"]     = S(m?.CatalogNumber),
+            ["{series}"]      = S(m?.Grouping),
+            ["{grouping}"]    = S(m?.Grouping),
             ["{disc}"]        = disc.ToString(CultureInfo.InvariantCulture),
             ["{disc0}"]       = disc.ToString("D2", CultureInfo.InvariantCulture),
             ["{disc_folder}"] = discFolder,

@@ -350,6 +350,121 @@ public sealed class MetadataEnrichmentService
             return new LyricsDownloadBatchResult(runId, syncedCount, plainCount, skipped, notFound, failed, results);
         }, cancellationToken);
 
+    /// <summary>
+    /// 選択されたアルバム群の ReplayGain（EBU R128: Track Gain/Peak &amp; Album Gain/Peak）を解析してタグへ安全に書き込む（Undo 対応）。
+    /// </summary>
+    public Task<TagApplyResult> AnalyzeAndApplyReplayGainAsync(
+        IReadOnlyList<LibraryTrack> tracks,
+        ReplayGainAnalyzer analyzer,
+        bool onlyMissingReplayGain = true,
+        IProgress<(int Done, int Total, string FileName)>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        Task.Run(async () =>
+        {
+            var batchId = Guid.NewGuid().ToString("N");
+            var messages = new List<string>();
+            int updated = 0, skipped = 0, failed = 0, done = 0;
+            var updatedAssets = new List<TrackAsset>();
+
+            var byAlbumDir = tracks
+                .Where(t => t.Exists)
+                .GroupBy(t => Path.GetDirectoryName(t.CurrentPath) ?? string.Empty, PathUtil.Comparer)
+                .ToList();
+
+            int total = byAlbumDir.Sum(g => g.Count());
+            foreach (var group in byAlbumDir)
+            {
+                var list = group.ToList();
+                if (onlyMissingReplayGain && list.All(t => !string.IsNullOrWhiteSpace(t.Asset.Metadata?.ReplayGainTrackGain)
+                                                        && !string.IsNullOrWhiteSpace(t.Asset.Metadata?.ReplayGainAlbumGain)))
+                {
+                    skipped += list.Count;
+                    done += list.Count;
+                    progress?.Report((done, total, "スキップ"));
+                    continue;
+                }
+
+                var trackMeasurements = new List<(LibraryTrack Track, ReplayGainTrackMeasurement Measurement)>();
+                var allBlocks = new List<double>();
+                double albumPeak = 0;
+
+                foreach (var t in list)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report((done, total, $"解析中: {t.FileName}"));
+                    try
+                    {
+                        var m = analyzer.AnalyzeTrack(t.CurrentPath, cancellationToken);
+                        if (m != null)
+                        {
+                            trackMeasurements.Add((t, m));
+                            allBlocks.AddRange(m.BlockEnergies);
+                            if (m.TrackPeak > albumPeak) albumPeak = m.TrackPeak;
+                        }
+                        else
+                        {
+                            skipped++;
+                            messages.Add($"未対応形式のためスキップ: {t.FileName}");
+                        }
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        messages.Add($"解析エラー: {t.FileName} - {ex.Message}");
+                    }
+                    done++;
+                }
+
+                if (trackMeasurements.Count == 0) continue;
+
+                double albumLufs = ReplayGainAnalyzer.ComputeGatedLoudness(allBlocks);
+                double albumGain = double.IsFinite(albumLufs) ? Math.Clamp(ReplayGainAnalyzer.ReferenceLufs - albumLufs, -30.0, 30.0) : 0.0;
+                var albumGainStr = $"{albumGain:+0.00;-0.00;+0.00} dB";
+                var albumPeakStr = albumPeak.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture);
+
+                foreach (var (t, m) in trackMeasurements)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var before = _tagWriter.ReadSnapshot(t.CurrentPath);
+                        var patch = new TagPatch
+                        {
+                            ReplayGainTrackGain = m.FormattedGain,
+                            ReplayGainTrackPeak = m.FormattedPeak,
+                            ReplayGainAlbumGain = albumGainStr,
+                            ReplayGainAlbumPeak = albumPeakStr,
+                        };
+                        if (_tagWriter.ApplyPatch(t.CurrentPath, patch, onlyFillEmpty: onlyMissingReplayGain))
+                        {
+                            var after = _tagWriter.ReadSnapshot(t.CurrentPath);
+                            _tagHistory.Record(batchId, t.CurrentPath, before, after, "ReplayGain 一括解析 (EBU R128)");
+                            RefreshAssetFromDisk(t.Asset, t.CurrentPath);
+                            updatedAssets.Add(t.Asset);
+                            updated++;
+                        }
+                        else
+                        {
+                            skipped++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        messages.Add($"書込エラー: {t.FileName} - {ex.Message}");
+                    }
+                }
+            }
+
+            if (updatedAssets.Count > 0)
+                await _assetRepository.SaveAllAsync(updatedAssets, cancellationToken).ConfigureAwait(false);
+
+            progress?.Report((total, total, "完了"));
+            messages.Insert(0, $"ReplayGain 解析完了: 更新 {updated:N0} 曲 / スキップ {skipped:N0} 曲 / 失敗 {failed:N0} 曲");
+            return new TagApplyResult(batchId, updated, skipped, failed, messages);
+        }, cancellationToken);
+
     /// <summary>表記揺れ統一結果を mappings.json にも追記保存する</summary>
     public static int AppendToMappingsFile(string mappingsPath, TagFieldKind field, IReadOnlyList<(string From, string To)> pairs)
     {

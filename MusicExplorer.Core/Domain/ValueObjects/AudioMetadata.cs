@@ -23,6 +23,7 @@ public sealed class AudioMetadata
     public string? Conductor    { get; init; }
     public string? Label        { get; init; }
     public string? CatalogNumber { get; init; }
+    public string? Grouping     { get; init; }
     public string? Isrc         { get; init; }
     public string? Comment      { get; init; }
     public int? Rating          { get; init; } // 0〜5

@@ -92,6 +92,8 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
                 ?? Clean(FindAdditional(additional, "LABEL", "ORGANIZATION", "PUBLISHER", "TPUB"));
             string? catalog = Clean(track.CatalogNumber)
                 ?? Clean(FindAdditional(additional, "CATALOGNUMBER", "CATALOG", "CATALOG #", "CATALOGNO"));
+            string? grouping = Clean(track.Group)
+                ?? Clean(FindAdditional(additional, "GROUPING", "CONTENTGROUP", "TIT1", "SERIES", "WORK"));
             string? arranger = Clean(FindAdditional(additional, "ARRANGER", "ARRANGED BY", "ARRANGEDBY", "TPE4", "TIPL:arranger"))
                 ?? ExtractInvolvedPerson(additional, "arranger");
             string? lyricist = Clean(track.Lyricist)
@@ -153,6 +155,7 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
                 Conductor           = Clean(track.Conductor),
                 Label               = label,
                 CatalogNumber       = catalog,
+                Grouping            = grouping,
                 Isrc                = Clean(track.ISRC),
                 Comment             = Clean(track.Comment),
                 Rating              = rating,

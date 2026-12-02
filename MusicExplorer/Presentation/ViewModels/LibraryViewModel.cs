@@ -116,6 +116,7 @@ public sealed class LibraryViewModel : ViewModelBase
     private FacetChoice<string?>? _artist;
     private FacetChoice<string?>? _album;
     private FacetChoice<string?>? _genre;
+    private FacetChoice<string?>? _series;
     private FacetChoice<AudioQualityTier?>? _quality;
     private FacetChoice<string?>? _format;
     private FacetChoice<int>? _rating;
@@ -125,6 +126,7 @@ public sealed class LibraryViewModel : ViewModelBase
     private string _search = string.Empty;
     private bool _onlyWithLyrics;
     private bool _onlyWithoutArtwork;
+    private bool _hideOffVocal;
     private bool _includeDuplicates;
     private bool _includeMissing;
     private string _deviceFilter = "プレイヤー: すべて";
@@ -157,6 +159,7 @@ public sealed class LibraryViewModel : ViewModelBase
     public ObservableCollection<FacetChoice<string?>> Artists { get; } = [];
     public ObservableCollection<FacetChoice<string?>> Albums { get; } = [];
     public ObservableCollection<FacetChoice<string?>> Genres { get; } = [];
+    public ObservableCollection<FacetChoice<string?>> SeriesList { get; } = [];
     public ObservableCollection<FacetChoice<AudioQualityTier?>> Qualities { get; } = [];
     public ObservableCollection<FacetChoice<string?>> Formats { get; } = [];
     public ObservableCollection<FacetChoice<int>> Ratings { get; } = [];
@@ -193,6 +196,7 @@ public sealed class LibraryViewModel : ViewModelBase
     public FacetChoice<string?>? Artist { get => _artist; set { if (SetField(ref _artist, value)) ApplyFilters(); } }
     public FacetChoice<string?>? Album  { get => _album;  set { if (SetField(ref _album, value)) ApplyFilters(); } }
     public FacetChoice<string?>? Genre  { get => _genre;  set { if (SetField(ref _genre, value)) ApplyFilters(); } }
+    public FacetChoice<string?>? Series { get => _series; set { if (SetField(ref _series, value)) ApplyFilters(); } }
     public FacetChoice<AudioQualityTier?>? Quality { get => _quality; set { if (SetField(ref _quality, value)) ApplyFilters(); } }
     public FacetChoice<string?>? Format { get => _format; set { if (SetField(ref _format, value)) ApplyFilters(); } }
     public FacetChoice<int>? Rating     { get => _rating; set { if (SetField(ref _rating, value)) ApplyFilters(); } }
@@ -203,6 +207,7 @@ public sealed class LibraryViewModel : ViewModelBase
     public string Search                { get => _search; set { if (SetField(ref _search, value)) ApplyFilters(); } }
     public bool OnlyWithLyrics          { get => _onlyWithLyrics; set { if (SetField(ref _onlyWithLyrics, value)) ApplyFilters(); } }
     public bool OnlyWithoutArtwork      { get => _onlyWithoutArtwork; set { if (SetField(ref _onlyWithoutArtwork, value)) ApplyFilters(); } }
+    public bool HideOffVocal            { get => _hideOffVocal; set { if (SetField(ref _hideOffVocal, value)) ApplyFilters(); } }
     public bool IncludeDuplicates       { get => _includeDuplicates; set { if (SetField(ref _includeDuplicates, value)) ApplyFilters(); } }
     public bool IncludeMissing          { get => _includeMissing; set { if (SetField(ref _includeMissing, value)) ApplyFilters(); } }
     public bool HasDeviceComparison     => _deviceSummary != null;
@@ -301,16 +306,18 @@ public sealed class LibraryViewModel : ViewModelBase
             var prevArtist  = _artist?.Value;
             var prevAlbum   = _album?.Value;
             var prevGenre   = _genre?.Value;
+            var prevSeries  = _series?.Value;
             var prevQuality = _quality?.Value;
             var prevFormat  = _format?.Value;
             var prevRating  = _rating?.Value ?? 0;
 
             var visible = _all.Where(t => (_includeMissing || t.Exists) && (_includeDuplicates || t.Asset.Status != AssetStatus.Duplicate)).ToList();
 
-            ResetChoices(Artists, "すべてのアーティスト", LibraryService.Facet(visible, t => t.AlbumArtist), prevArtist, out _artist);
-            ResetChoices(Albums,  "すべてのアルバム",     LibraryService.Facet(visible, t => t.Album),       prevAlbum,  out _album);
-            ResetChoices(Genres,  "すべてのジャンル",     LibraryService.Facet(visible, t => t.Genre),       prevGenre,  out _genre);
-            ResetChoices(Formats, "すべてのフォーマット", LibraryService.Facet(visible, t => t.Format),      prevFormat, out _format);
+            ResetChoices(Artists,    "すべてのアーティスト", LibraryService.Facet(visible, t => t.AlbumArtist), prevArtist, out _artist);
+            ResetChoices(Albums,     "すべてのアルバム",     LibraryService.Facet(visible, t => t.Album),       prevAlbum,  out _album);
+            ResetChoices(Genres,     "すべてのジャンル",     LibraryService.Facet(visible, t => t.Genre),       prevGenre,  out _genre);
+            ResetChoices(SeriesList, "すべての作品・シリーズ", LibraryService.Facet(visible, t => string.IsNullOrWhiteSpace(t.Series) ? null : t.Series), prevSeries, out _series);
+            ResetChoices(Formats,    "すべてのフォーマット", LibraryService.Facet(visible, t => t.Format),      prevFormat, out _format);
 
             Qualities.Clear();
             Qualities.Add(new(null, "すべての音質"));
@@ -330,7 +337,7 @@ public sealed class LibraryViewModel : ViewModelBase
             }
             _rating = Ratings.FirstOrDefault(x => x.Value == prevRating) ?? Ratings[0];
 
-            OnPropertiesChanged(nameof(Artist), nameof(Album), nameof(Genre), nameof(Quality), nameof(Format), nameof(Rating));
+            OnPropertiesChanged(nameof(Artist), nameof(Album), nameof(Genre), nameof(Series), nameof(Quality), nameof(Format), nameof(Rating));
         }
         finally
         {
@@ -364,6 +371,7 @@ public sealed class LibraryViewModel : ViewModelBase
             Artist             = _artist?.Value,
             Album              = _album?.Value,
             Genre              = _genre?.Value,
+            Series             = _series?.Value,
             Quality            = _quality?.Value,
             Format             = _format?.Value,
             MinRating          = _rating?.Value ?? 0,
@@ -372,6 +380,7 @@ public sealed class LibraryViewModel : ViewModelBase
             Search             = _search,
             OnlyWithLyrics     = _onlyWithLyrics,
             OnlyWithoutArtwork = _onlyWithoutArtwork,
+            HideOffVocal       = _hideOffVocal,
             IncludeDuplicates  = _includeDuplicates,
             IncludeMissing     = _includeMissing,
             Sort               = _sort,
@@ -470,6 +479,10 @@ public sealed class LibraryViewModel : ViewModelBase
             new("アルバムアーティスト", t.AlbumArtist),
             new("アルバム", t.Album),
         };
+        if (!string.IsNullOrWhiteSpace(t.Series))
+            details.Add(new("作品 / シリーズ", t.Series));
+        if (t.IsOffVocal || t.IsTvSize)
+            details.Add(new("区分", string.Join(" / ", new[] { t.IsOffVocal ? "Off Vocal / Inst" : null, t.IsTvSize ? "TV / Short Size" : null }.Where(x => x != null))));
         if (m?.TrackNumber is > 0)
             details.Add(new("トラック", m.TrackTotal is > 0 ? $"{m.TrackNumber} / {m.TrackTotal}" : m.TrackNumber.Value.ToString()));
         if (m?.DiscNumber is > 0)
@@ -557,6 +570,7 @@ public sealed class LibraryViewModel : ViewModelBase
             _artist  = Artists.FirstOrDefault();
             _album   = Albums.FirstOrDefault();
             _genre   = Genres.FirstOrDefault();
+            _series  = SeriesList.FirstOrDefault();
             _quality = Qualities.FirstOrDefault();
             _format  = Formats.FirstOrDefault();
             _rating  = Ratings.FirstOrDefault();
@@ -566,11 +580,12 @@ public sealed class LibraryViewModel : ViewModelBase
             _search       = string.Empty;
             _onlyWithLyrics     = false;
             _onlyWithoutArtwork = false;
+            _hideOffVocal       = false;
             _includeDuplicates  = false;
             _includeMissing     = false;
-            OnPropertiesChanged(nameof(Artist), nameof(Album), nameof(Genre), nameof(Quality), nameof(Format),
+            OnPropertiesChanged(nameof(Artist), nameof(Album), nameof(Genre), nameof(Series), nameof(Quality), nameof(Format),
                 nameof(Rating), nameof(DeviceFilter), nameof(YearFromText), nameof(YearToText), nameof(Search),
-                nameof(OnlyWithLyrics), nameof(OnlyWithoutArtwork), nameof(IncludeDuplicates), nameof(IncludeMissing));
+                nameof(OnlyWithLyrics), nameof(OnlyWithoutArtwork), nameof(HideOffVocal), nameof(IncludeDuplicates), nameof(IncludeMissing));
         }
         finally
         {

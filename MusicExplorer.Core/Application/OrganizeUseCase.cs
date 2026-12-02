@@ -821,6 +821,17 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                 || (a.Status == AssetStatus.Duplicate && !string.IsNullOrWhiteSpace(s.TrashDirectory)));
             var effectiveKind = canSafelyMove ? OperationKind.Move : OperationKind.Copy;
 
+            // リネームされた曲があれば、整理先 .cue 内の FILE "..." 参照も自動で追従させる
+            var renamedMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var tr in transferred)
+            {
+                if (tr.OutputPath == null) continue;
+                var oldName = Path.GetFileName(tr.SourcePath);
+                var newName = Path.GetFileName(tr.OutputPath);
+                if (!string.Equals(oldName, newName, StringComparison.Ordinal))
+                    renamedMap[oldName] = newName;
+            }
+
             string? bestPlacedCover = null;
             foreach (var comp in companions)
             {
@@ -829,6 +840,12 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
 
                 if (sameFolder)
                 {
+                    if (comp.Kind == CompanionKind.CueSheet && renamedMap.Count > 0)
+                    {
+                        var updatedRefs = CueSheetUpdater.RewriteFileReferences(comp.FullPath, renamedMap);
+                        if (updatedRefs > 0)
+                            ctx.Add(LogEntry.Info($"CUE シートの FILE 参照をリネーム後の曲名へ自動更新しました（{updatedRefs} 件）: {comp.FileName}"));
+                    }
                     if (comp.Kind == CompanionKind.Artwork
                         && (AudioFormats.IsFrontCoverFileName(comp.FileName) || bestPlacedCover == null))
                         bestPlacedCover = comp.FullPath;
@@ -844,7 +861,19 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                         : await _fileOperator.CopyAsync(comp.FullPath, destPath, s.VerifyCopies, null, ct).ConfigureAwait(false);
                     if (r.Outcome == FileOpOutcome.Done)
                     {
-                        _journal.Record(ctx.RunId, effectiveKind, comp.FullPath, r.Path, r.Hash, size);
+                        string? recordedHash = r.Hash;
+                        long recordedSize = size;
+                        if (comp.Kind == CompanionKind.CueSheet && renamedMap.Count > 0)
+                        {
+                            var updatedRefs = CueSheetUpdater.RewriteFileReferences(r.Path, renamedMap);
+                            if (updatedRefs > 0)
+                            {
+                                recordedSize = new FileInfo(r.Path).Length;
+                                recordedHash = await FileHasher.ComputeFullAsync(r.Path, ct).ConfigureAwait(false);
+                                ctx.Add(LogEntry.Info($"CUE シートの FILE 参照をリネーム後の曲名へ自動更新しました（{updatedRefs} 件）: {r.Path}"));
+                            }
+                        }
+                        _journal.Record(ctx.RunId, effectiveKind, comp.FullPath, r.Path, recordedHash, recordedSize);
                         Interlocked.Increment(ref ctx.TransferredAlbumCompanions);
                     }
                     if (comp.Kind == CompanionKind.Artwork)

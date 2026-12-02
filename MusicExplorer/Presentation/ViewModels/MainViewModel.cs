@@ -114,8 +114,11 @@ public sealed class MainViewModel : ViewModelBase
         IDeviceProvider deviceProvider,
         PlayerSyncService playerSyncService,
         TagCleanupService tagCleanupService,
+        LibraryHealthService libraryHealthService,
         MetadataEnrichmentService metadataEnrichmentService,
         TagHistoryRepository tagHistoryRepository,
+        IMetadataExtractor metadataExtractor,
+        ReplayGainAnalyzer replayGainAnalyzer,
         MusicBrainzClient musicBrainzClient,
         VocaDbClient vocaDbClient,
         LrclibClient lrclibClient)
@@ -151,6 +154,16 @@ public sealed class MainViewModel : ViewModelBase
             musicBrainzClient,
             vocaDbClient,
             lrclibClient,
+            reloadLibraryCallback: () => Library.ReloadAsync(),
+            appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
+
+        Health = new LibraryHealthViewModel(
+            libraryService,
+            libraryHealthService,
+            metadataEnrichmentService,
+            metadataExtractor,
+            replayGainAnalyzer,
+            getTrashDirectory: () => TrashDirectory.Trim(),
             reloadLibraryCallback: () => Library.ReloadAsync(),
             appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
 
@@ -206,6 +219,7 @@ public sealed class MainViewModel : ViewModelBase
     public LibraryViewModel Library { get; }
     public PlayerViewModel Player { get; }
     public TagManagerViewModel TagManager { get; }
+    public LibraryHealthViewModel Health { get; }
 
     public string PlayerBannerText { get => _playerBannerText; private set => SetField(ref _playerBannerText, value); }
     public ICommand OpenPlayerAndScanCommand { get; }
