@@ -27,6 +27,18 @@ public sealed partial class AtlTagWriter : ITagWriter
     public TagSnapshot ReadSnapshot(string audioPath)
     {
         var extracted = AtlMetadataExtractor.ExtractOne(audioPath).Data;
+        string? trackPeak = null;
+        string? albumPeak = null;
+        if (File.Exists(audioPath))
+        {
+            try
+            {
+                var tr = new Track(audioPath);
+                trackPeak = FindAdditionalIgnoreCase(tr.AdditionalFields, "REPLAYGAIN_TRACK_PEAK");
+                albumPeak = FindAdditionalIgnoreCase(tr.AdditionalFields, "REPLAYGAIN_ALBUM_PEAK");
+            }
+            catch { }
+        }
         return new TagSnapshot
         {
             Title         = extracted?.Title,
@@ -43,8 +55,19 @@ public sealed partial class AtlTagWriter : ITagWriter
             CatalogNumber = extracted?.CatalogNumber,
             Grouping      = extracted?.Grouping,
             ReplayGainTrackGain = extracted?.ReplayGainTrackGain,
+            ReplayGainTrackPeak = trackPeak,
             ReplayGainAlbumGain = extracted?.ReplayGainAlbumGain,
+            ReplayGainAlbumPeak = albumPeak,
         };
+    }
+
+    private static string? FindAdditionalIgnoreCase(IDictionary<string, string>? fields, string key)
+    {
+        if (fields == null) return null;
+        foreach (var kv in fields)
+            if (kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(kv.Value))
+                return kv.Value;
+        return null;
     }
 
     public bool ApplyPatch(string audioPath, TagPatch patch, bool onlyFillEmpty = false)
@@ -97,13 +120,13 @@ public sealed partial class AtlTagWriter : ITagWriter
         }
         if (ShouldSetStr(patch.Arranger, current?.Arranger))
         {
-            SetAdditionalField(track, "ARRANGER", patch.Arranger!);
+            SetOrRemoveAdditionalField(track, "ARRANGER", patch.Arranger);
             changed = true;
         }
         if (ShouldSetStr(patch.Lyricist, current?.Lyricist))
         {
             track.Lyricist = patch.Lyricist!;
-            SetAdditionalField(track, "LYRICIST", patch.Lyricist!);
+            SetOrRemoveAdditionalField(track, "LYRICIST", patch.Lyricist);
             changed = true;
         }
         if (ShouldSetStr(patch.Conductor, current?.Conductor))
@@ -119,25 +142,25 @@ public sealed partial class AtlTagWriter : ITagWriter
         if (ShouldSetStr(patch.CatalogNumber, current?.CatalogNumber))
         {
             track.CatalogNumber = patch.CatalogNumber!;
-            SetAdditionalField(track, "CATALOGNUMBER", patch.CatalogNumber!);
+            SetOrRemoveAdditionalField(track, "CATALOGNUMBER", patch.CatalogNumber);
             changed = true;
         }
         if (ShouldSetStr(patch.Grouping, current?.Grouping))
         {
             track.Group = patch.Grouping!;
-            SetAdditionalField(track, "GROUPING", patch.Grouping!);
+            SetOrRemoveAdditionalField(track, "GROUPING", patch.Grouping);
             changed = true;
         }
         if (ShouldSetStr(patch.ReplayGainTrackGain, current?.ReplayGainTrackGain))
         {
-            SetAdditionalField(track, "REPLAYGAIN_TRACK_GAIN", patch.ReplayGainTrackGain!);
+            SetOrRemoveAdditionalField(track, "REPLAYGAIN_TRACK_GAIN", patch.ReplayGainTrackGain);
             if (!string.IsNullOrWhiteSpace(patch.ReplayGainTrackPeak))
                 SetAdditionalField(track, "REPLAYGAIN_TRACK_PEAK", patch.ReplayGainTrackPeak!);
             changed = true;
         }
         if (ShouldSetStr(patch.ReplayGainAlbumGain, current?.ReplayGainAlbumGain))
         {
-            SetAdditionalField(track, "REPLAYGAIN_ALBUM_GAIN", patch.ReplayGainAlbumGain!);
+            SetOrRemoveAdditionalField(track, "REPLAYGAIN_ALBUM_GAIN", patch.ReplayGainAlbumGain);
             if (!string.IsNullOrWhiteSpace(patch.ReplayGainAlbumPeak))
                 SetAdditionalField(track, "REPLAYGAIN_ALBUM_PEAK", patch.ReplayGainAlbumPeak!);
             changed = true;
@@ -186,7 +209,9 @@ public sealed partial class AtlTagWriter : ITagWriter
         SetOrRemoveAdditionalField(track, "CATALOGNUMBER", snapshot.CatalogNumber);
         SetOrRemoveAdditionalField(track, "GROUPING", snapshot.Grouping);
         SetOrRemoveAdditionalField(track, "REPLAYGAIN_TRACK_GAIN", snapshot.ReplayGainTrackGain);
+        SetOrRemoveAdditionalField(track, "REPLAYGAIN_TRACK_PEAK", snapshot.ReplayGainTrackPeak);
         SetOrRemoveAdditionalField(track, "REPLAYGAIN_ALBUM_GAIN", snapshot.ReplayGainAlbumGain);
+        SetOrRemoveAdditionalField(track, "REPLAYGAIN_ALBUM_PEAK", snapshot.ReplayGainAlbumPeak);
 
         return track.Save();
     }

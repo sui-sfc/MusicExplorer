@@ -7,10 +7,10 @@ public static class TemplateVariables
 {
     public static readonly IReadOnlyList<TemplateVariable> All =
     [
-        new("{albumartist}", "アルバムアーティスト（未設定時はアーティスト名。コンピレーション時は Various Artists）", "Miles_Davis"),
-        new("{artist}",      "トラックアーティスト（マッピング適用後）",                                              "Miles_Davis"),
-        new("{album}",       "アルバム名",                                                                            "Kind_of_Blue"),
-        new("{title}",       "曲名",                                                                                  "So_What"),
+        new("{albumartist}", "アルバムアーティスト（未設定時はアーティスト名。コンピレーション時は Various Artists）", "Miles Davis"),
+        new("{artist}",      "トラックアーティスト（マッピング適用後）",                                              "Miles Davis"),
+        new("{album}",       "アルバム名",                                                                            "Kind of Blue"),
+        new("{title}",       "曲名",                                                                                  "So What"),
         new("{year}",        "発売年（4桁）",                                                                         "1959"),
         new("{origyear}",    "オリジナル発売年（なければ発売年）",                                                    "1959"),
         new("{decade}",      "年代",                                                                                  "1950s"),
@@ -18,8 +18,8 @@ public static class TemplateVariables
         new("{composer}",    "作曲家（クラシック・アニソン・ゲーソン向け）",                                          "神前暁"),
         new("{arranger}",    "編曲家（アニソン・ゲーソン向け）",                                                      "神前暁"),
         new("{lyricist}",    "作詞家（アニソン・ゲーソン向け）",                                                      "畑亜貴"),
-        new("{conductor}",   "指揮者（クラシック向け）",                                                              "Herbert_von_Karajan"),
-        new("{label}",       "レーベル・発売元（マッピング適用後）",                                                  "Blue_Note"),
+        new("{conductor}",   "指揮者（クラシック向け）",                                                              "Herbert von Karajan"),
+        new("{label}",       "レーベル・発売元（マッピング適用後）",                                                  "Blue Note"),
         new("{catalog}",     "カタログ番号（盤の識別用）",                                                            "UCCU-40001"),
         new("{series}",      "作品名・シリーズ（Grouping タグ。アニソン・ゲーソン横断整理用）",                       "ペルソナ5"),
         new("{grouping}",    "グループ / 作品名（{series} の別名）",                                                  "ペルソナ5"),

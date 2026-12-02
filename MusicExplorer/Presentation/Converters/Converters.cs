@@ -18,14 +18,14 @@ public sealed class StatusToBrushConverter : IValueConverter
         return b;
     }
 
-    private static readonly SolidColorBrush Ok       = B("#DCFCE7");
-    private static readonly SolidColorBrush Partial  = B("#FEF9C3");
-    private static readonly SolidColorBrush None     = B("#F1F5F9");
-    private static readonly SolidColorBrush Dup      = B("#FFEDD5");
-    private static readonly SolidColorBrush Done     = B("#BBF7D0");
-    private static readonly SolidColorBrush Skip     = B("#E0F2FE");
-    private static readonly SolidColorBrush Filtered = B("#E2E8F0");
-    private static readonly SolidColorBrush Err      = B("#FECACA");
+    private static readonly SolidColorBrush Ok       = B("#2622C55E");
+    private static readonly SolidColorBrush Partial  = B("#2BEAB308");
+    private static readonly SolidColorBrush None     = B("#1A64748B");
+    private static readonly SolidColorBrush Dup      = B("#2BF97316");
+    private static readonly SolidColorBrush Done     = B("#3316A34A");
+    private static readonly SolidColorBrush Skip     = B("#260EA5E9");
+    private static readonly SolidColorBrush Filtered = B("#2264748B");
+    private static readonly SolidColorBrush Err      = B("#2EEF4444");
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
     {
@@ -64,9 +64,9 @@ public sealed class LogLevelToBrushConverter : IValueConverter
 
     private static readonly SolidColorBrush Debug   = B("#94A3B8");
     private static readonly SolidColorBrush Info    = B("#1E293B");
-    private static readonly SolidColorBrush Success = B("#15803D");
-    private static readonly SolidColorBrush Warning = B("#B45309");
-    private static readonly SolidColorBrush Error   = B("#DC2626");
+    private static readonly SolidColorBrush Success = B("#16A34A");
+    private static readonly SolidColorBrush Warning = B("#D97706");
+    private static readonly SolidColorBrush Error   = B("#EF4444");
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
     {
@@ -74,7 +74,7 @@ public sealed class LogLevelToBrushConverter : IValueConverter
         LogLevel.Success => Success,
         LogLevel.Warning => Warning,
         LogLevel.Error   => Error,
-        _ => Info,
+        _ => System.Windows.Application.Current?.TryFindResource("HeadingBrush") as Brush ?? Info,
     };
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
@@ -139,9 +139,9 @@ public sealed class DeviceSyncStatusToBrushConverter : IValueConverter
         return b;
     }
 
-    private static readonly SolidColorBrush Transferred = B("#DCFCE7"); // 転送済み: ミントグリーン
-    private static readonly SolidColorBrush Duplicated  = B("#FEF3C7"); // 複数ストレージ重複: アンバー
-    private static readonly SolidColorBrush DeviceOnly  = B("#E0F2FE"); // プレイヤーのみ: スカイブルー
+    private static readonly SolidColorBrush Transferred = B("#2610B981"); // 転送済み: ミントグリーン（ライト/ダーク両対応）
+    private static readonly SolidColorBrush Duplicated  = B("#2BF59E0B"); // 複数ストレージ重複: アンバー
+    private static readonly SolidColorBrush DeviceOnly  = B("#260EA5E9"); // プレイヤーのみ: スカイブルー
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
     {
@@ -176,6 +176,23 @@ public sealed class DeviceSyncStatusToBadgeBrushConverter : IValueConverter
         DeviceSyncStatus.DeviceOnly               => DeviceOnly,
         _ => NotSent,
     };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+public sealed class QualityDupGroupBackgroundConverter : IValueConverter
+{
+    private static readonly SolidColorBrush Alternate = CreateAlternate();
+    private static SolidColorBrush CreateAlternate()
+    {
+        var b = (SolidColorBrush)new BrushConverter().ConvertFromString("#1664748B")!;
+        b.Freeze();
+        return b;
+    }
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is true ? Alternate : Brushes.Transparent;
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException();

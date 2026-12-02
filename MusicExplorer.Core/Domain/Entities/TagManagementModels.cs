@@ -49,7 +49,9 @@ public sealed class TagSnapshot
     public string? CatalogNumber { get; set; }
     public string? Grouping      { get; set; }
     public string? ReplayGainTrackGain { get; set; }
+    public string? ReplayGainTrackPeak { get; set; }
     public string? ReplayGainAlbumGain { get; set; }
+    public string? ReplayGainAlbumPeak { get; set; }
 }
 
 /// <summary>1 回のバッチタグ変更の実行結果</summary>

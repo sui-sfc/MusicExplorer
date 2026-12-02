@@ -50,9 +50,11 @@ public sealed class DevicePresence
 {
     public static readonly DevicePresence Empty = new([]);
 
-    public DevicePresence(IReadOnlyList<DeviceTrackFile> matches)
+    public DevicePresence(IReadOnlyList<DeviceTrackFile> matches, int? albumTransferredTracks = null, int? albumTotalTracks = null)
     {
         Matches = matches;
+        AlbumTransferredTracks = albumTransferredTracks;
+        AlbumTotalTracks = albumTotalTracks;
         StorageIds = matches.Select(m => m.StorageId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         StorageLabels = matches
             .OrderBy(m => m.StorageKind == DeviceStorageKind.Internal ? 0 : 1)
@@ -65,9 +67,13 @@ public sealed class DevicePresence
     public IReadOnlyList<DeviceTrackFile> Matches { get; }
     public IReadOnlyList<string> StorageIds { get; }
     public IReadOnlyList<string> StorageLabels { get; }
+    public int? AlbumTransferredTracks { get; }
+    public int? AlbumTotalTracks { get; }
 
     public bool IsTransferred => Matches.Count > 0;
-    public bool IsDuplicatedAcrossStorages => StorageIds.Count > 1;
+    public bool IsPartiallyTransferred => AlbumTotalTracks is > 0 && AlbumTransferredTracks is > 0 && AlbumTransferredTracks < AlbumTotalTracks;
+    public bool IsDuplicatedAcrossStorages => AlbumTotalTracks.HasValue ? _hasTrackDuplicatedAcrossStorages : StorageIds.Count > 1;
+    private bool _hasTrackDuplicatedAcrossStorages;
     public bool IsOnInternal => Matches.Any(m => m.StorageKind == DeviceStorageKind.Internal);
     public bool IsOnExternal => Matches.Any(m => m.StorageKind != DeviceStorageKind.Internal);
 
@@ -76,15 +82,43 @@ public sealed class DevicePresence
         : IsDuplicatedAcrossStorages ? DeviceSyncStatus.DuplicatedAcrossStorages
         : DeviceSyncStatus.Transferred;
 
-    /// <summary>バッジ表示用の簡潔な文字列（例: "内蔵", "microSD", "内蔵 + microSD"）</summary>
-    public string BadgeText => StorageLabels.Count == 0 ? string.Empty : string.Join(" + ", StorageLabels);
+    /// <summary>バッジ表示用の簡潔な文字列（例: "内蔵", "microSD", "内蔵 + microSD", "一部 3/10 · 内蔵"）</summary>
+    public string BadgeText => StorageLabels.Count == 0
+        ? string.Empty
+        : IsPartiallyTransferred
+            ? $"{AlbumTransferredTracks}/{AlbumTotalTracks} · {string.Join(" + ", StorageLabels)}"
+            : string.Join(" + ", StorageLabels);
 
     /// <summary>詳細表示用の文字列</summary>
     public string DetailText => StorageLabels.Count == 0
         ? "未転送"
-        : IsDuplicatedAcrossStorages
-            ? $"複数ストレージに重複（{string.Join(", ", StorageLabels)}）"
-            : $"転送済み（{string.Join(", ", StorageLabels)}）";
+        : IsPartiallyTransferred
+            ? $"一部転送済み（{AlbumTransferredTracks:N0}/{AlbumTotalTracks:N0} 曲 · {string.Join(", ", StorageLabels)}）"
+            : IsDuplicatedAcrossStorages
+                ? $"複数ストレージに重複（{string.Join(", ", StorageLabels)}）"
+                : AlbumTotalTracks is > 0
+                    ? $"全 {AlbumTotalTracks:N0} 曲転送済み（{string.Join(", ", StorageLabels)}）"
+                    : $"転送済み（{string.Join(", ", StorageLabels)}）";
+
+    /// <summary>アルバム内の複数曲の DevicePresence を 1 つに集約する</summary>
+    public static DevicePresence Aggregate(IReadOnlyList<DevicePresence> trackPresences)
+    {
+        if (trackPresences.Count == 0) return Empty;
+        int transferredTracks = 0;
+        bool anyDuplicated = false;
+        var allMatches = new List<DeviceTrackFile>();
+        foreach (var p in trackPresences)
+        {
+            if (p.IsTransferred) transferredTracks++;
+            if (p.IsDuplicatedAcrossStorages) anyDuplicated = true;
+            allMatches.AddRange(p.Matches);
+        }
+        if (transferredTracks == 0) return Empty;
+        return new DevicePresence(allMatches, transferredTracks, trackPresences.Count)
+        {
+            _hasTrackDuplicatedAcrossStorages = anyDuplicated,
+        };
+    }
 }
 
 /// <summary>プレイヤー比較一覧の 1 行</summary>

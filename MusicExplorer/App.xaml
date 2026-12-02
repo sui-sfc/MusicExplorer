@@ -7,42 +7,50 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <!-- Windows 11 風（Fluent）の見た目。グラフや状態の色分けが明るい背景向けなので Light に固定 -->
+                <!-- Windows 11 風（Fluent）の見た目。起動時およびタイトルバーのボタンでライト／ダーク切替可能 -->
                 <ui:ThemesDictionary Theme="Light"/>
                 <ui:ControlsDictionary/>
             </ResourceDictionary.MergedDictionaries>
 
-            <conv:StatusToBrushConverter        x:Key="StatusToBrush"/>
-            <conv:StatusToTextConverter         x:Key="StatusToText"/>
-            <conv:LogLevelToBrushConverter      x:Key="LogLevelToBrush"/>
-            <conv:OperationModeDisplayConverter x:Key="ModeDisplay"/>
-            <conv:QualityFilterDisplayConverter x:Key="QualityFilterDisplay"/>
-            <conv:QualityTierToBrushConverter      x:Key="QualityTierToBrush"/>
-            <conv:DeviceSyncStatusToBrushConverter x:Key="DeviceSyncToBrush"/>
+            <conv:StatusToBrushConverter              x:Key="StatusToBrush"/>
+            <conv:StatusToTextConverter               x:Key="StatusToText"/>
+            <conv:LogLevelToBrushConverter            x:Key="LogLevelToBrush"/>
+            <conv:OperationModeDisplayConverter       x:Key="ModeDisplay"/>
+            <conv:QualityFilterDisplayConverter       x:Key="QualityFilterDisplay"/>
+            <conv:QualityTierToBrushConverter         x:Key="QualityTierToBrush"/>
+            <conv:DeviceSyncStatusToBrushConverter    x:Key="DeviceSyncToBrush"/>
             <conv:DeviceSyncStatusToBadgeBrushConverter x:Key="DeviceSyncToBadge"/>
-            <conv:BoolToVisibilityConverter        x:Key="BoolToVis"/>
-            <conv:FileSizeConverter             x:Key="FileSize"/>
+            <conv:QualityDupGroupBackgroundConverter  x:Key="QualityDupGroupBg"/>
+            <conv:BoolToVisibilityConverter           x:Key="BoolToVis"/>
+            <conv:FileSizeConverter                   x:Key="FileSize"/>
 
-            <SolidColorBrush x:Key="AccentBrush"   Color="#2563EB"/>
-            <SolidColorBrush x:Key="PanelBrush"    Color="#F8FAFC"/>
-            <SolidColorBrush x:Key="BorderBrush"   Color="#CBD5E1"/>
-            <SolidColorBrush x:Key="MutedBrush"    Color="#64748B"/>
-            <SolidColorBrush x:Key="HeadingBrush"  Color="#1E293B"/>
+            <SolidColorBrush x:Key="AccentBrush"           Color="#2563EB"/>
+            <SolidColorBrush x:Key="PanelBrush"            Color="#F8FAFC"/>
+            <SolidColorBrush x:Key="BorderBrush"           Color="#CBD5E1"/>
+            <SolidColorBrush x:Key="SubtleBorderBrush"     Color="#E2E8F0"/>
+            <SolidColorBrush x:Key="GridLineBrush"         Color="#EEF2F7"/>
+            <SolidColorBrush x:Key="BarTrackBrush"         Color="#EEF2F7"/>
+            <SolidColorBrush x:Key="MutedBrush"            Color="#64748B"/>
+            <SolidColorBrush x:Key="HeadingBrush"          Color="#1E293B"/>
+            <SolidColorBrush x:Key="InfoBannerBgBrush"     Color="#EFF6FF"/>
+            <SolidColorBrush x:Key="InfoBannerBorderBrush" Color="#BFDBFE"/>
+            <SolidColorBrush x:Key="CardHoverBrush"        Color="#F1F5F9"/>
+            <SolidColorBrush x:Key="CardSelectedBgBrush"   Color="#EFF6FF"/>
 
             <Style x:Key="SectionHeader" TargetType="TextBlock">
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="FontSize"   Value="13"/>
                 <Setter Property="Margin"     Value="0,14,0,6"/>
-                <Setter Property="Foreground" Value="{StaticResource HeadingBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
             </Style>
             <Style x:Key="FieldLabel" TargetType="TextBlock">
                 <Setter Property="VerticalAlignment" Value="Center"/>
-                <Setter Property="Foreground" Value="{StaticResource HeadingBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
                 <Setter Property="Margin" Value="0,0,8,0"/>
             </Style>
             <Style x:Key="Hint" TargetType="TextBlock">
                 <Setter Property="FontSize"   Value="11"/>
-                <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
                 <Setter Property="TextWrapping" Value="Wrap"/>
             </Style>
             <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -65,7 +73,7 @@
             </Style>
             <Style x:Key="LinkButton" TargetType="Button">
                 <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">

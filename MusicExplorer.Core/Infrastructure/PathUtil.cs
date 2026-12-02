@@ -24,7 +24,10 @@ public static class PathUtil
         var c = NormalizeDirectory(child);
         var p = NormalizeDirectory(parent);
         if (string.Equals(c, p, Comparison)) return true;
-        return c.StartsWith(p + Path.DirectorySeparatorChar, Comparison);
+        var prefix = p.EndsWith(Path.DirectorySeparatorChar) || p.EndsWith(Path.AltDirectorySeparatorChar)
+            ? p
+            : p + Path.DirectorySeparatorChar;
+        return c.StartsWith(prefix, Comparison);
     }
 
     public static bool SameVolume(string a, string b) =>

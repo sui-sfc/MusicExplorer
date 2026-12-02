@@ -127,13 +127,19 @@ public sealed class PersistenceTests
         Assert.Null(loaded["/music/Artist_0/0010.flac"].Metadata!.Year); // 5 の倍数は年なし
         Assert.Null(loaded["/music/Artist_0/0014.flac"].Metadata!.IsLossless);
 
-        // 上書き保存: 値は更新され、ハッシュは新しい値が NULL でも保持される
+        // 上書き保存（サイズ・更新日時が同じ）: 新しいハッシュが NULL でも既存ハッシュは保持される
+        all[2].FullHash = null;
+        await repo.SaveAllAsync([all[2]]);
+        var same = await repo.LoadByPathsAsync([all[2].SourcePath]);
+        Assert.Equal("HASH2", same[all[2].SourcePath].FullHash);
+
+        // 上書き保存（ファイルサイズが変化）: 内容が変わったため古いハッシュは破棄される
         all[2].FileSize = 9999;
         all[2].FullHash = null;
         await repo.SaveAllAsync([all[2]]);
         var again = await repo.LoadByPathsAsync([all[2].SourcePath]);
         Assert.Equal(9999, again[all[2].SourcePath].FileSize);
-        Assert.Equal("HASH2", again[all[2].SourcePath].FullHash);
+        Assert.Null(again[all[2].SourcePath].FullHash);
 
         var everything = await repo.LoadAllAsync();
         Assert.Equal(1250, everything.Count);

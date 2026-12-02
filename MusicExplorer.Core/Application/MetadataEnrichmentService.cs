@@ -321,13 +321,18 @@ public sealed class MetadataEnrichmentService
 
                     if (alsoEmbedInAudioFile)
                     {
-                        _tagWriter.ApplyPatch(t.CurrentPath, new TagPatch
+                        var before = _tagWriter.ReadSnapshot(t.CurrentPath);
+                        if (_tagWriter.ApplyPatch(t.CurrentPath, new TagPatch
                         {
                             LyricsText = lyricsText,
                             LyricsIsSynced = useSynced,
-                        }, onlyFillEmpty: true);
-                        RefreshAssetFromDisk(t.Asset, t.CurrentPath);
-                        updatedAssets.Add(t.Asset);
+                        }, onlyFillEmpty: true))
+                        {
+                            var after = _tagWriter.ReadSnapshot(t.CurrentPath);
+                            _tagHistory.Record(runId, t.CurrentPath, before, after, "歌詞埋め込み (LRCLIB)");
+                            RefreshAssetFromDisk(t.Asset, t.CurrentPath);
+                            updatedAssets.Add(t.Asset);
+                        }
                     }
 
                     if (useSynced) syncedCount++; else plainCount++;
@@ -499,6 +504,9 @@ public sealed class MetadataEnrichmentService
             var fi = new FileInfo(currentPath);
             asset.FileSize = fi.Length;
             asset.FileModifiedAt = fi.LastWriteTime;
+            // タグ書き換えによりファイルバイナリが変化するため、古いハッシュは無効化する
+            asset.PartialHash = null;
+            asset.FullHash = null;
         }
     }
 

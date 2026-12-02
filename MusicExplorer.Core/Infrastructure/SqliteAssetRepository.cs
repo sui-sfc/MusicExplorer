@@ -155,8 +155,12 @@ public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposabl
                         FileSize = excluded.FileSize,
                         FileCreatedAt = excluded.FileCreatedAt,
                         FileModifiedAt = excluded.FileModifiedAt,
-                        PartialHash = COALESCE(excluded.PartialHash, Tracks.PartialHash),
-                        FullHash = COALESCE(excluded.FullHash, Tracks.FullHash),
+                        PartialHash = CASE WHEN Tracks.FileSize = excluded.FileSize AND Tracks.FileModifiedAt IS excluded.FileModifiedAt
+                            THEN COALESCE(excluded.PartialHash, Tracks.PartialHash)
+                            ELSE excluded.PartialHash END,
+                        FullHash = CASE WHEN Tracks.FileSize = excluded.FileSize AND Tracks.FileModifiedAt IS excluded.FileModifiedAt
+                            THEN COALESCE(excluded.FullHash, Tracks.FullHash)
+                            ELSE excluded.FullHash END,
                         MetadataExtracted = excluded.MetadataExtracted,
                         Title = excluded.Title,
                         Artist = excluded.Artist,

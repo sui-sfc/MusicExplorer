@@ -26,10 +26,14 @@ public sealed class MtpDeviceProvider : IDeviceProvider
             var storages = new List<IDeviceStorage>();
             try
             {
+                var mountedDriveLetters = GetMountedDriveLetters();
                 var devices = MediaDeviceManager.Instance.GetDevices() ?? [];
                 foreach (var device in devices)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (IsWindowsMassStorageDeviceId(device.DeviceId))
+                        continue;
+
                     try
                     {
                         var deviceLock = DeviceLocks.GetOrAdd(device.DeviceId, _ => new SemaphoreSlim(1, 1));
@@ -37,6 +41,9 @@ public sealed class MtpDeviceProvider : IDeviceProvider
                         try
                         {
                             device.Connect();
+                            if (IsMassStorageWrappedDevice(device))
+                                continue;
+
                             var friendly = CleanName(device.FriendlyName) ?? CleanName(device.Model) ?? CleanName(device.Description) ?? "オーディオプレイヤー";
                             var drives = device.GetDrives()?.ToArray() ?? [];
                             if (drives.Length == 0) continue;
@@ -50,6 +57,13 @@ public sealed class MtpDeviceProvider : IDeviceProvider
 
                                 var rawName = CleanName(drive.Name) ?? CleanName(drive.VolumeLabel) ?? $"ストレージ {i + 1}";
                                 var rootDir = drive.RootDirectory?.FullName ?? ("\\" + rawName);
+
+                                // Windows のドライブレター（E:\ 等）として既にマウントされているボリュームは
+                                // RemovableDriveProvider 側で直接・高速に扱うため MTP 側では重複登録しない
+                                if (IsAlreadyMountedDriveLetter(rootDir, mountedDriveLetters)
+                                    || IsAlreadyMountedDriveLetter(rawName, mountedDriveLetters))
+                                    continue;
+
                                 var kind = ClassifyMtpDrive(rawName, i, drives.Length);
 
                                 string badge;
@@ -105,6 +119,58 @@ public sealed class MtpDeviceProvider : IDeviceProvider
             }
             return storages;
         }, cancellationToken);
+
+    private static HashSet<char> GetMountedDriveLetters()
+    {
+        var set = new HashSet<char>();
+        try
+        {
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                if (d.IsReady && d.Name.Length >= 2 && d.Name[1] == ':' && char.IsLetter(d.Name[0]))
+                    set.Add(char.ToUpperInvariant(d.Name[0]));
+            }
+        }
+        catch { }
+        return set;
+    }
+
+    /// <summary>
+    /// Windows が USB マスストレージ（リムーバブルドライブ）を WPD 経由で二重公開している場合の DeviceId を判定する。
+    /// 例: \\?\wpdbusenumroot#umb#..., \\?\storage#volume#..., \\?\usbstor#...
+    /// </summary>
+    internal static bool IsWindowsMassStorageDeviceId(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return false;
+        return deviceId.Contains("wpdbusenumroot", StringComparison.OrdinalIgnoreCase)
+            || deviceId.Contains("storage#volume", StringComparison.OrdinalIgnoreCase)
+            || deviceId.Contains("usbstor#", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsMassStorageWrappedDevice(MediaDevice device)
+    {
+        try
+        {
+            if (IsWindowsMassStorageDeviceId(device.PnPDeviceID))
+                return true;
+            var protocol = CleanName(device.Protocol);
+            if (!string.IsNullOrEmpty(protocol)
+                && (protocol.StartsWith("MSC", StringComparison.OrdinalIgnoreCase)
+                    || protocol.Contains("Mass Storage", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool IsAlreadyMountedDriveLetter(string? pathOrName, HashSet<char> mountedDriveLetters)
+    {
+        if (string.IsNullOrWhiteSpace(pathOrName) || mountedDriveLetters.Count == 0) return false;
+        var s = pathOrName.Trim().TrimStart('\\');
+        if (s.Length >= 2 && char.IsLetter(s[0]) && s[1] == ':' && (s.Length == 2 || s[2] is '\\' or '/'))
+            return mountedDriveLetters.Contains(char.ToUpperInvariant(s[0]));
+        return false;
+    }
 
     private static DeviceStorageKind ClassifyMtpDrive(string name, int index, int totalDrives)
     {
@@ -360,6 +426,13 @@ internal sealed class MtpDeviceStorage : IDeviceStorage
                     await EnsureRemoteDirectoryAsync(device, Info.RootPath.TrimEnd('\\'), remoteDir, cancellationToken).ConfigureAwait(false);
 
                 await device.UploadFileAsync(localSourcePath, remotePath, cancellationToken).ConfigureAwait(false);
+                if (verifyCopies)
+                {
+                    var expectedLen = new FileInfo(localSourcePath).Length;
+                    var uploadedInfo = await device.GetFileInfoAsync(remotePath, cancellationToken).ConfigureAwait(false);
+                    if ((long)uploadedInfo.Length != expectedLen)
+                        throw new IOException($"MTP 転送後のサイズが一致しません（期待: {expectedLen}, 実際: {uploadedInfo.Length}）: {remotePath}");
+                }
                 return new FileOpResult(remotePath, FileOpOutcome.Done, null);
             }
             finally

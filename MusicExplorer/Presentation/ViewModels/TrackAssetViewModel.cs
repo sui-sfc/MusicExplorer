@@ -45,6 +45,8 @@ public sealed class TrackAssetViewModel : ViewModelBase
         OnPropertiesChanged(nameof(DevicePresence), nameof(DeviceSyncStatus), nameof(IsTransferredOnDevice), nameof(DeviceBadgeText));
     }
 
+    public void NotifyStatusChanged() => OnPropertiesChanged(nameof(Status), nameof(StatusDisplay));
+
     public string CompanionsText
     {
         get

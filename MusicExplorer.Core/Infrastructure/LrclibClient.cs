@@ -38,7 +38,7 @@ public sealed partial class LrclibClient : ILyricsFetcher
     [GeneratedRegex(@"\s*[\(（]\s*(?:CV|cv|ＣＶ)[\.\:：\s]*([^\)）]+)[\)）]", RegexOptions.IgnoreCase)]
     private static partial Regex CvBracketRegex();
 
-    [GeneratedRegex(@"\s*[\(\[（【](?:TV\s*Size|TV\s*Edit|Short\s*Ver\.?|Full\s*Ver\.?|Game\s*Size|Anime\s*Ver\.?|Off\s*Vocal|Instrumental)[^\]\)）】]*[\)\]）】]", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\s*[\(\[（【](?:TV\s*Size|TV\s*Edit|Short\s*Ver\.?|Full\s*Ver\.?|Game\s*Size|Anime\s*Ver\.?)[^\]\)）】]*[\)\]）】]", RegexOptions.IgnoreCase)]
     private static partial Regex VersionSuffixRegex();
 
     public LrclibClient(HttpClient? httpClient = null)
@@ -59,6 +59,10 @@ public sealed partial class LrclibClient : ILyricsFetcher
     {
         if (string.IsNullOrWhiteSpace(title)) return null;
 
+        // Off Vocal / Instrumental / カラオケ曲はボーカル版歌詞を誤取得しないよう即座にインスト扱いとする
+        if (Domain.AudioFormats.IsOffVocalOrInstrumental(title))
+            return new LrclibResult(null, null, IsInstrumental: true, title, artist);
+
         // 1. まずは /api/get で厳密一致を試す
         if (!string.IsNullOrWhiteSpace(artist))
         {
@@ -72,12 +76,15 @@ public sealed partial class LrclibClient : ILyricsFetcher
 
         foreach (var candArtist in artistCandidates)
         {
-            var found = await TrySearchAsync(cleanTitle, candArtist, durationSeconds, cancellationToken).ConfigureAwait(false);
+            var found = await TrySearchAsync(cleanTitle, candArtist, durationSeconds, strictMatch: false, cancellationToken).ConfigureAwait(false);
             if (found?.HasLyrics == true) return found;
         }
 
-        // 3. 最後は曲名のみで検索し、曲長が近い候補だけ採用
-        return await TrySearchAsync(cleanTitle, null, durationSeconds, cancellationToken).ConfigureAwait(false);
+        // 3. アーティスト指定なしのフォールバックは、曲長が分かっている場合にのみ「曲名完全一致＋曲長ほぼ一致」で厳格照合する
+        if (durationSeconds > 1)
+            return await TrySearchAsync(cleanTitle, null, durationSeconds, strictMatch: true, cancellationToken).ConfigureAwait(false);
+
+        return null;
     }
 
     private async Task<LrclibResult?> TryGetExactAsync(
@@ -96,7 +103,7 @@ public sealed partial class LrclibClient : ILyricsFetcher
     }
 
     private async Task<LrclibResult?> TrySearchAsync(
-        string title, string? artist, double durationSeconds, CancellationToken ct)
+        string title, string? artist, double durationSeconds, bool strictMatch, CancellationToken ct)
     {
         var q = $"track_name={Uri.EscapeDataString(title.Trim())}";
         if (!string.IsNullOrWhiteSpace(artist))
@@ -105,7 +112,7 @@ public sealed partial class LrclibClient : ILyricsFetcher
         using var resp = await _http.GetAsync($"{BaseUrl}search?{q}", ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode) return null;
         var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        return ParseSearchBestMatch(json, title, durationSeconds);
+        return ParseSearchBestMatch(json, title, durationSeconds, strictMatch);
     }
 
     internal static LrclibResult? ParseSingleItem(string json)
@@ -114,7 +121,7 @@ public sealed partial class LrclibClient : ILyricsFetcher
         return ExtractItem(doc.RootElement);
     }
 
-    internal static LrclibResult? ParseSearchBestMatch(string json, string expectedTitle, double expectedDurationSeconds)
+    internal static LrclibResult? ParseSearchBestMatch(string json, string expectedTitle, double expectedDurationSeconds, bool strictMatch = false)
     {
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
@@ -127,18 +134,31 @@ public sealed partial class LrclibClient : ILyricsFetcher
             var item = ExtractItem(el);
             if (item == null || !item.HasLyrics) continue;
 
+            bool exactTitle = string.Equals(item.MatchedTrackName, expectedTitle, StringComparison.OrdinalIgnoreCase);
+            double? durDiff = (expectedDurationSeconds > 1 && el.TryGetProperty("duration", out var dEl) && dEl.ValueKind == JsonValueKind.Number)
+                ? Math.Abs(dEl.GetDouble() - expectedDurationSeconds)
+                : null;
+
+            // アーティスト無指定のフォールバックでは「曲名完全一致」かつ「曲長 ±5 秒以内」のみ許可し、同名異曲の誤爆を防ぐ
+            if (strictMatch && (!exactTitle || durDiff is null or > 5.0))
+                continue;
+
+            // 曲長が 20 秒以上ズレている候補（別バージョン / 別曲）は採用しない
+            if (durDiff is > 20.0)
+                continue;
+
             double score = 0;
             if (!string.IsNullOrWhiteSpace(item.SyncedLyrics)) score += 30;
-            if (string.Equals(item.MatchedTrackName, expectedTitle, StringComparison.OrdinalIgnoreCase)) score += 40;
+            if (exactTitle) score += 40;
             else if (item.MatchedTrackName?.Contains(expectedTitle, StringComparison.OrdinalIgnoreCase) == true) score += 15;
 
-            if (expectedDurationSeconds > 1 && el.TryGetProperty("duration", out var dEl) && dEl.ValueKind == JsonValueKind.Number)
+            if (durDiff.HasValue)
             {
-                var diff = Math.Abs(dEl.GetDouble() - expectedDurationSeconds);
+                var diff = durDiff.Value;
                 if (diff <= 3) score += 35;
                 else if (diff <= 8) score += 20;
                 else if (diff <= 15) score += 5;
-                else score -= 40; // 曲長が大きくズレる別人・別バージョン（TVサイズ vs フル等）は除外寄り
+                else score -= 40;
             }
 
             if (score > bestScore && score >= 10)

@@ -80,17 +80,20 @@ public sealed class FileScanner : IFileScanner
                     while (true)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        Interlocked.Increment(ref activeWorkers);
                         if (!pending.TryDequeue(out var item))
                         {
-                            if (Volatile.Read(ref activeWorkers) == 0 && pending.IsEmpty)
+                            if (Interlocked.Decrement(ref activeWorkers) == 0 && pending.IsEmpty)
+                            {
+                                signal.Set();
                                 break;
+                            }
                             signal.Reset();
                             if (!pending.IsEmpty || Volatile.Read(ref activeWorkers) == 0) continue;
                             signal.Wait(50, cancellationToken);
                             continue;
                         }
 
-                        Interlocked.Increment(ref activeWorkers);
                         try
                         {
                             int added = ScanOneDirectory(item.Path, options, excluded, results, pending, cancellationToken);

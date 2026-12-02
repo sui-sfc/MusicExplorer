@@ -380,7 +380,9 @@ public sealed class MusicBrainzClient : IMusicMetadataClient
 
             using var resp = await _http.GetAsync(url, ct).ConfigureAwait(false);
             _lastRequestUtc = DateTime.UtcNow;
-            if (!resp.IsSuccessStatusCode) return null;
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            if (!resp.IsSuccessStatusCode)
+                throw new HttpRequestException($"MusicBrainz API エラー (HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase})");
             return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         }
         finally

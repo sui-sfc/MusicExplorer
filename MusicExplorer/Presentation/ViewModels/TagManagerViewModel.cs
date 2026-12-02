@@ -156,12 +156,15 @@ public sealed class TagManagerViewModel : ViewModelBase
     private readonly LrclibClient _lrclib;
     private readonly Func<Task> _reloadLibraryCallback;
     private readonly Action<IReadOnlyList<LogEntry>> _appendLogs;
+    private readonly Action<string?, double, double, bool>? _reportActivity;
+    private readonly Func<bool>? _canStartExclusive;
 
     private IReadOnlyList<LibraryTrack> _allTracks = [];
     private Dictionary<string, LibraryTrack> _trackByPath = new(PathUtil.Comparer);
     private CancellationTokenSource? _cts;
     private bool _loaded;
-    private bool _isBusy;
+    private int _busyCount;
+    private bool _suppressCandidateAutoLoad;
     private string _statusText = "タブを開くとライブラリを読み込み、表記揺れ・AlbumArtist・歌詞不足を診断します。";
 
     // --- サブタブ 1: クレジット取得 ---
@@ -192,6 +195,9 @@ public sealed class TagManagerViewModel : ViewModelBase
     private bool _preferSyncedLrc = true;
     private bool _embedDownloadedLyrics;
 
+    public event EventHandler? BusyChanged;
+    public event EventHandler? TagHistoryChanged;
+
     public TagManagerViewModel(
         LibraryService libraryService,
         TagCleanupService cleanupService,
@@ -201,7 +207,9 @@ public sealed class TagManagerViewModel : ViewModelBase
         VocaDbClient vocaDb,
         LrclibClient lrclib,
         Func<Task> reloadLibraryCallback,
-        Action<IReadOnlyList<LogEntry>> appendLogs)
+        Action<IReadOnlyList<LogEntry>> appendLogs,
+        Action<string?, double, double, bool>? reportActivity = null,
+        Func<bool>? canStartExclusive = null)
     {
         _libraryService = libraryService;
         _cleanupService = cleanupService;
@@ -212,9 +220,11 @@ public sealed class TagManagerViewModel : ViewModelBase
         _lrclib = lrclib;
         _reloadLibraryCallback = reloadLibraryCallback;
         _appendLogs = appendLogs;
+        _reportActivity = reportActivity;
+        _canStartExclusive = canStartExclusive;
 
         ReloadCommand = new AsyncRelayCommand(ReloadAsync, () => !IsBusy);
-        StopCommand = new RelayCommand(() => _cts?.Cancel(), () => IsBusy);
+        StopCommand = new RelayCommand(Stop, () => IsBusy);
         UndoLastTagBatchCommand = new AsyncRelayCommand(UndoLastTagBatchAsync, () => !IsBusy && CanUndoTagEdit);
 
         SearchMusicBrainzCommand = new AsyncRelayCommand(() => SearchOnlineAsync(_musicBrainz, "MusicBrainz"), () => !IsBusy && SelectedAlbum != null);
@@ -261,21 +271,54 @@ public sealed class TagManagerViewModel : ViewModelBase
         "最頻表記に統一",
     ];
 
-    public bool IsBusy
-    {
-        get => _isBusy;
-        private set
-        {
-            if (SetField(ref _isBusy, value))
-            {
-                OnPropertyChanged(nameof(IsIdle));
-                CommandManager.InvalidateRequerySuggested();
-            }
-        }
-    }
+    public bool IsBusy => _busyCount > 0;
     public bool IsIdle => !IsBusy;
     public string StatusText { get => _statusText; private set => SetField(ref _statusText, value); }
     public bool CanUndoTagEdit => _tagHistory.GetLatestUndoableBatchId() != null;
+
+    public void NotifyTagHistoryChanged()
+    {
+        OnPropertyChanged(nameof(CanUndoTagEdit));
+        TagHistoryChanged?.Invoke(this, EventArgs.Empty);
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void BeginBusy()
+    {
+        if (++_busyCount == 1)
+        {
+            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle));
+            BusyChanged?.Invoke(this, EventArgs.Empty);
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private void EndBusy()
+    {
+        if (_busyCount > 0 && --_busyCount == 0)
+        {
+            _reportActivity?.Invoke(null, 0, 0, false);
+            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle));
+            BusyChanged?.Invoke(this, EventArgs.Empty);
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public void Stop() => _cts?.Cancel();
+
+    private CancellationTokenSource ReplaceCts()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        return _cts;
+    }
+
+    private void ReleaseCts()
+    {
+        _cts?.Dispose();
+        _cts = null;
+    }
 
     // --- サブタブ 1 プロパティ ---
     public AlbumPickItem? SelectedAlbum
@@ -309,7 +352,7 @@ public sealed class TagManagerViewModel : ViewModelBase
         get => _selectedCandidate;
         set
         {
-            if (SetField(ref _selectedCandidate, value) && value != null)
+            if (SetField(ref _selectedCandidate, value) && value != null && !_suppressCandidateAutoLoad)
                 _ = LoadCandidateDetailAsync(value);
         }
     }
@@ -417,8 +460,9 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     public async Task ReloadAsync()
     {
-        IsBusy = true;
+        BeginBusy();
         StatusText = "ライブラリを読み込んで診断中...";
+        _reportActivity?.Invoke("タグ整備データを読み込み中...", 0, 1, true);
         try
         {
             _allTracks = await _libraryService.LoadAsync();
@@ -434,7 +478,7 @@ public sealed class TagManagerViewModel : ViewModelBase
 
             int missingLyrics = _allTracks.Count(t => t.Exists && !t.HasAnyLyrics);
             StatusText = $"読み込み完了: {_allTracks.Count(t => t.Exists):N0} 曲 · アルバム {Albums.Count:N0} 件 · 表記揺れ {VariantRows.Count:N0} 件 · AlbumArtist 要確認 {SplitAlbumCount + MissingAlbumCount + VariousAlbumCount:N0} 件 · 歌詞なし {missingLyrics:N0} 曲";
-            OnPropertyChanged(nameof(CanUndoTagEdit));
+            NotifyTagHistoryChanged();
         }
         catch (Exception ex)
         {
@@ -442,7 +486,7 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            EndBusy();
         }
     }
 
@@ -488,10 +532,10 @@ public sealed class TagManagerViewModel : ViewModelBase
     private async Task SearchOnlineAsync(IMusicMetadataClient client, string sourceName)
     {
         if (SelectedAlbum == null) return;
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        IsBusy = true;
+        var cts = ReplaceCts();
+        BeginBusy();
         StatusText = $"{sourceName} で「{SearchAlbum}」を検索中...";
+        _reportActivity?.Invoke(StatusText, 0, 1, true);
         ReleaseCandidates.Clear();
         CreditPreviews.Clear();
         _activeReleaseDetail = null;
@@ -499,13 +543,16 @@ public sealed class TagManagerViewModel : ViewModelBase
         try
         {
             var found = await client.SearchReleasesAsync(
-                SearchAlbum, SearchArtist, SearchCatalog, SelectedAlbum.Tracks.Count, _cts.Token);
+                SearchAlbum, SearchArtist, SearchCatalog, SelectedAlbum.Tracks.Count, cts.Token);
             foreach (var c in found) ReleaseCandidates.Add(c);
 
             if (ReleaseCandidates.Count > 0)
             {
                 StatusText = $"{sourceName}: {ReleaseCandidates.Count} 件の候補が見つかりました。先頭候補の詳細を読み込み中...";
-                SelectedCandidate = ReleaseCandidates[0];
+                _suppressCandidateAutoLoad = true;
+                try { SelectedCandidate = ReleaseCandidates[0]; }
+                finally { _suppressCandidateAutoLoad = false; }
+                await LoadCandidateDetailAsync(ReleaseCandidates[0]);
             }
             else
             {
@@ -522,7 +569,8 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
@@ -535,14 +583,14 @@ public sealed class TagManagerViewModel : ViewModelBase
             return;
         }
 
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        IsBusy = true;
+        var cts = ReplaceCts();
+        BeginBusy();
         StatusText = $"{candidate.Source} から各トラックの作曲・編曲・作詞クレジットを取得中...";
+        _reportActivity?.Invoke(StatusText, 0, 1, true);
         try
         {
             IMusicMetadataClient client = candidate.Source == CreditLookupSource.VocaDb ? _vocaDb : _musicBrainz;
-            var detail = await client.FetchReleaseDetailAsync(candidate.ExternalId, _cts.Token);
+            var detail = await client.FetchReleaseDetailAsync(candidate.ExternalId, cts.Token);
             _activeReleaseDetail = detail ?? candidate;
             RebuildCreditPreview();
             var withChanges = CreditPreviews.Count(p => p.HasChanges);
@@ -558,7 +606,8 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
@@ -591,6 +640,7 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task ApplyCreditsAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var targets = CreditPreviews
             .Where(r => r.IsSelected && r.HasChanges)
             .Select(r => (r.Preview.LocalTrack.Asset, r.Preview.LocalTrack.CurrentPath, r.Preview.ProposedPatch))
@@ -604,20 +654,22 @@ public sealed class TagManagerViewModel : ViewModelBase
             "クレジット書き込みの確認"))
             return;
 
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        IsBusy = true;
+        var cts = ReplaceCts();
+        BeginBusy();
         try
         {
             var prog = new Progress<(int Done, int Total, string FileName)>(p =>
-                StatusText = $"タグ書き込み中... {p.Done}/{p.Total} ({p.FileName})");
+            {
+                StatusText = $"タグ書き込み中... {p.Done}/{p.Total} ({p.FileName})";
+                _reportActivity?.Invoke(StatusText, p.Done, p.Total, p.Total <= 0);
+            });
 
             var res = await _enrichmentService.ApplyPatchesAsync(
                 targets,
                 $"クレジット補完 ({SelectedAlbum.AlbumName})",
                 onlyFillEmpty: OnlyFillEmpty,
                 progress: prog,
-                cancellationToken: _cts.Token);
+                cancellationToken: cts.Token);
 
             // ジャケット取得（外部カバーが無い場合のみ保存）
             string? savedCover = null;
@@ -627,16 +679,23 @@ public sealed class TagManagerViewModel : ViewModelBase
                 if (!hasExtCover)
                 {
                     IMusicMetadataClient client = _activeReleaseDetail.Source == CreditLookupSource.VocaDb ? _vocaDb : _musicBrainz;
-                    var imgBytes = await client.DownloadCoverArtAsync(_activeReleaseDetail.CoverArtUrl, _cts.Token);
+                    var imgBytes = await client.DownloadCoverArtAsync(_activeReleaseDetail.CoverArtUrl, cts.Token);
                     if (imgBytes != null)
-                        savedCover = await _enrichmentService.SaveAlbumCoverArtAsync(SelectedAlbum.AlbumDirectory, imgBytes, "cover", _cts.Token);
+                        savedCover = await _enrichmentService.SaveAlbumCoverArtAsync(SelectedAlbum.AlbumDirectory, imgBytes, "cover", cts.Token);
                 }
             }
 
-            _appendLogs(res.Messages.Select(LogEntry.Ok).ToList());
+            AppendPatchLogs(res);
+            NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
-            StatusText = res.Messages[0] + (savedCover != null ? $" ／ ジャケット保存: {Path.GetFileName(savedCover)}" : "");
+            var head = res.Messages.FirstOrDefault() ?? "クレジット書き込み完了";
+            StatusText = head + (savedCover != null ? $" ／ ジャケット保存: {Path.GetFileName(savedCover)}" : "");
+        }
+        catch (OperationCanceledException)
+        {
+            NotifyTagHistoryChanged();
+            StatusText = "クレジット書き込みを中断しました。";
         }
         catch (Exception ex)
         {
@@ -644,7 +703,8 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
@@ -661,8 +721,8 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private SpellingUnifyStrategy CurrentVariantStrategy() => SelectedVariantStrategyLabel switch
     {
-        var s when s.Contains("声優名")       => SpellingUnifyStrategy.PreferVoiceActor,
         var s when s.Contains("書式")         => SpellingUnifyStrategy.StandardizeCvFormat,
+        var s when s.Contains("声優名に統一") => SpellingUnifyStrategy.PreferVoiceActor,
         var s when s.Contains("キャラ名に統一") => SpellingUnifyStrategy.PreferCharacterName,
         var s when s.Contains("最頻")         => SpellingUnifyStrategy.MostFrequent,
         _                                     => SpellingUnifyStrategy.RemoveJapaneseSpaces,
@@ -678,6 +738,7 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task ApplyVariantsAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = VariantRows.Where(r => r.IsSelected && !string.IsNullOrWhiteSpace(r.TargetValue)).ToList();
         if (selected.Count == 0) return;
 
@@ -714,22 +775,38 @@ public sealed class TagManagerViewModel : ViewModelBase
             "表記揺れ一括統一の確認"))
             return;
 
-        IsBusy = true;
+        var cts = ReplaceCts();
+        BeginBusy();
         try
         {
+            var prog = new Progress<(int Done, int Total, string FileName)>(p =>
+            {
+                StatusText = $"表記揺れを統一中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
+                _reportActivity?.Invoke(StatusText, p.Done, p.Total, p.Total <= 0);
+            });
+
             var res = await _enrichmentService.ApplyPatchesAsync(
                 targets,
                 $"表記揺れ統一 ({field})",
-                onlyFillEmpty: false);
+                onlyFillEmpty: false,
+                progress: prog,
+                cancellationToken: cts.Token);
 
             int addedMappings = 0;
             if (SaveToMappingsJson && field is TagFieldKind.Artist or TagFieldKind.AlbumArtist)
                 addedMappings = MetadataEnrichmentService.AppendToMappingsFile(MappingConfig.DefaultPath, field, mappingPairs);
 
-            _appendLogs(res.Messages.Select(LogEntry.Ok).ToList());
+            AppendPatchLogs(res);
+            NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
-            StatusText = res.Messages[0] + (addedMappings > 0 ? $" ／ mappings.json に {addedMappings} ルール追記" : "");
+            var head = res.Messages.FirstOrDefault() ?? "表記揺れを統一しました";
+            StatusText = head + (addedMappings > 0 ? $" ／ mappings.json に {addedMappings} ルール追記" : "");
+        }
+        catch (OperationCanceledException)
+        {
+            NotifyTagHistoryChanged();
+            StatusText = "表記揺れ統一を中断しました。";
         }
         catch (Exception ex)
         {
@@ -737,7 +814,8 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
@@ -758,6 +836,7 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task ApplyAlbumArtistsAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = AlbumArtistRows.Where(r => r.IsSelected && !string.IsNullOrWhiteSpace(r.TargetAlbumArtist)).ToList();
         if (selected.Count == 0) return;
 
@@ -780,18 +859,33 @@ public sealed class TagManagerViewModel : ViewModelBase
             "AlbumArtist 一括整理の確認"))
             return;
 
-        IsBusy = true;
+        var cts = ReplaceCts();
+        BeginBusy();
         try
         {
+            var prog = new Progress<(int Done, int Total, string FileName)>(p =>
+            {
+                StatusText = $"AlbumArtist を整理中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
+                _reportActivity?.Invoke(StatusText, p.Done, p.Total, p.Total <= 0);
+            });
+
             var res = await _enrichmentService.ApplyPatchesAsync(
                 targets,
                 $"AlbumArtist 一括整理 ({selected.Count} アルバム)",
-                onlyFillEmpty: false);
+                onlyFillEmpty: false,
+                progress: prog,
+                cancellationToken: cts.Token);
 
-            _appendLogs(res.Messages.Select(LogEntry.Ok).ToList());
+            AppendPatchLogs(res);
+            NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
-            StatusText = res.Messages[0];
+            StatusText = res.Messages.FirstOrDefault() ?? "AlbumArtist を整理しました";
+        }
+        catch (OperationCanceledException)
+        {
+            NotifyTagHistoryChanged();
+            StatusText = "AlbumArtist 整理を中断しました。";
         }
         catch (Exception ex)
         {
@@ -799,7 +893,8 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
@@ -826,6 +921,7 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task DownloadLyricsAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selectedRows = LyricsRows.Where(r => r.IsSelected).ToList();
         if (selectedRows.Count == 0) return;
 
@@ -836,13 +932,15 @@ public sealed class TagManagerViewModel : ViewModelBase
             "歌詞自動ダウンロードの確認"))
             return;
 
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        IsBusy = true;
+        var cts = ReplaceCts();
+        BeginBusy();
         try
         {
             var prog = new Progress<(int Done, int Total, string FileName)>(p =>
-                StatusText = $"歌詞ダウンロード中... {p.Done:N0}/{p.Total:N0} ({p.FileName})");
+            {
+                StatusText = $"歌詞ダウンロード中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
+                _reportActivity?.Invoke(StatusText, p.Done, p.Total, p.Total <= 0);
+            });
 
             var res = await _enrichmentService.DownloadLyricsBatchAsync(
                 selectedRows.Select(r => r.Track).ToList(),
@@ -851,7 +949,7 @@ public sealed class TagManagerViewModel : ViewModelBase
                 preferSyncedLrc: PreferSyncedLrc,
                 alsoEmbedInAudioFile: EmbedDownloadedLyrics,
                 progress: prog,
-                cancellationToken: _cts.Token);
+                cancellationToken: cts.Token);
 
             var byPath = res.Items.ToDictionary(i => i.AudioPath, i => i, PathUtil.Comparer);
             foreach (var row in selectedRows)
@@ -861,12 +959,14 @@ public sealed class TagManagerViewModel : ViewModelBase
             }
 
             var summary = $"歌詞ダウンロード完了: 同期(.lrc) {res.DownloadedSynced:N0} / テキスト(.txt) {res.DownloadedPlain:N0} / 未発見 {res.NotFound:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
-            _appendLogs([LogEntry.Ok(summary)]);
+            _appendLogs([res.Failed > 0 ? LogEntry.Warn(summary) : LogEntry.Ok(summary)]);
+            NotifyTagHistoryChanged();
             await _reloadLibraryCallback();
             StatusText = summary;
         }
         catch (OperationCanceledException)
         {
+            NotifyTagHistoryChanged();
             StatusText = "歌詞ダウンロードを中断しました。";
         }
         catch (Exception ex)
@@ -875,25 +975,41 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
     // ==================== Undo ====================
 
-    private async Task UndoLastTagBatchAsync()
+    public async Task UndoLastTagBatchAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
+        if (!CanUndoTagEdit)
+        {
+            StatusText = "元に戻せるタグ変更はありません。";
+            return;
+        }
         if (!Dialogs.Confirm("直前に行ったタグの一括変更を元に戻しますか？", "タグ変更の取り消し"))
             return;
 
-        IsBusy = true;
+        var cts = ReplaceCts();
+        BeginBusy();
+        StatusText = "直前のタグ変更を元に戻しています...";
+        _reportActivity?.Invoke(StatusText, 0, 1, true);
         try
         {
-            var res = await _enrichmentService.UndoLastTagBatchAsync();
-            _appendLogs(res.Messages.Select(LogEntry.Info).ToList());
+            var res = await _enrichmentService.UndoLastTagBatchAsync(cts.Token);
+            AppendPatchLogs(res.Messages, res.FailedTracks, defaultAsInfo: true);
+            NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
-            StatusText = res.Messages[0];
+            StatusText = res.Messages.FirstOrDefault() ?? "タグ変更を元に戻しました";
+        }
+        catch (OperationCanceledException)
+        {
+            NotifyTagHistoryChanged();
+            StatusText = "タグ変更の取り消しを中断しました。";
         }
         catch (Exception ex)
         {
@@ -901,8 +1017,36 @@ public sealed class TagManagerViewModel : ViewModelBase
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
+    }
+
+    private void AppendPatchLogs(TagApplyResult res, bool defaultAsInfo = false) =>
+        AppendPatchLogs(res.Messages, res.FailedTracks, defaultAsInfo);
+
+    private void AppendPatchLogs(IReadOnlyList<string> messages, int failedTracks, bool defaultAsInfo = false)
+    {
+        var entries = new List<LogEntry>(messages.Count);
+        for (int i = 0; i < messages.Count; i++)
+        {
+            var msg = messages[i];
+            if (i == 0)
+            {
+                entries.Add(failedTracks > 0
+                    ? LogEntry.Warn(msg)
+                    : defaultAsInfo ? LogEntry.Info(msg) : LogEntry.Ok(msg));
+            }
+            else if (msg.Contains("失敗") || msg.Contains("エラー"))
+            {
+                entries.Add(LogEntry.Error(msg));
+            }
+            else
+            {
+                entries.Add(defaultAsInfo ? LogEntry.Info(msg) : LogEntry.Ok(msg));
+            }
+        }
+        if (entries.Count > 0) _appendLogs(entries);
     }
 
     private static TagPatch BuildSingleFieldPatch(TagFieldKind field, string value) => field switch
