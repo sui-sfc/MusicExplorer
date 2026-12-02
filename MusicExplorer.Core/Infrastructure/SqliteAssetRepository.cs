@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Enums;
@@ -14,10 +15,14 @@ public interface IAssetRepository
 }
 
 /// <summary>楽曲ファイルのメタデータ・ハッシュ・整理結果を SQLite（music_explorer.db）に保存する</summary>
-public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
+public sealed partial class SqliteAssetRepository : IAssetRepository, IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly object _lock = new();
+
+    /// <summary>Windows / macOS はパスの大文字小文字を区別しないので、キャッシュの検索もそれに合わせる</summary>
+    private static readonly bool CaseInsensitivePaths = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+    private const int LookupBatchSize = 500;
 
     public SqliteAssetRepository(string databasePath)
     {
@@ -89,6 +94,8 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
             CREATE INDEX IF NOT EXISTS IX_Tracks_OutputPath ON Tracks(OutputPath);
             CREATE INDEX IF NOT EXISTS IX_Tracks_FullHash ON Tracks(FullHash);
             """);
+        if (CaseInsensitivePaths)
+            Execute(_connection, "CREATE INDEX IF NOT EXISTS IX_Tracks_SourcePath_NoCase ON Tracks(SourcePath COLLATE NOCASE)");
     }
 
     public Task SaveAllAsync(IEnumerable<TrackAsset> assets, CancellationToken cancellationToken = default) =>
@@ -181,10 +188,16 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
                         IsKeptInDuplicateGroup = excluded.IsKeptInDuplicateGroup;
                     """;
 
+                // パラメータは一度だけ作ってステートメントを準備し、行ごとに値だけ差し替える。
+                // 型は値から推論させる（INTEGER/REAL/TEXT/NULL が行ごとに混在するため）
+                foreach (Match pm in ParameterNameRegex().Matches(cmd.CommandText))
+                    if (!cmd.Parameters.Contains(pm.Value))
+                        cmd.Parameters.Add(new SqliteParameter { ParameterName = pm.Value });
+                cmd.Prepare();
+
                 foreach (var a in list)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    cmd.Parameters.Clear();
                     BindAsset(cmd, a);
                     cmd.ExecuteNonQuery();
                 }
@@ -202,11 +215,11 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
 
             lock (_lock)
             {
-                const int chunkSize = 500;
-                for (int offset = 0; offset < paths.Count; offset += chunkSize)
+                var collate = CaseInsensitivePaths ? " COLLATE NOCASE" : "";
+                for (int offset = 0; offset < paths.Count; offset += LookupBatchSize)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var chunk = paths.GetRange(offset, Math.Min(chunkSize, paths.Count - offset));
+                    var chunk = paths.GetRange(offset, Math.Min(LookupBatchSize, paths.Count - offset));
                     using var cmd = _connection.CreateCommand();
                     var placeholders = new string[chunk.Count];
                     for (int i = 0; i < chunk.Count; i++)
@@ -215,11 +228,12 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
                         placeholders[i] = p;
                         cmd.Parameters.AddWithValue(p, chunk[i]);
                     }
-                    cmd.CommandText = $"SELECT * FROM Tracks WHERE SourcePath IN ({string.Join(",", placeholders)})";
+                    cmd.CommandText = $"SELECT * FROM Tracks WHERE SourcePath{collate} IN ({string.Join(",", placeholders)})";
                     using var r = cmd.ExecuteReader();
+                    var ord = new Ordinals(r);
                     while (r.Read())
                     {
-                        var asset = ReadAsset(r);
+                        var asset = ReadAsset(r, ord);
                         map[asset.SourcePath] = asset;
                     }
                 }
@@ -236,145 +250,164 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
                 using var cmd = _connection.CreateCommand();
                 cmd.CommandText = "SELECT * FROM Tracks ORDER BY Id DESC";
                 using var r = cmd.ExecuteReader();
+                var ord = new Ordinals(r);
                 while (r.Read())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    list.Add(ReadAsset(r));
+                    list.Add(ReadAsset(r, ord));
                 }
             }
             return list;
         }, cancellationToken);
 
+    private static void Set(SqliteCommand cmd, string name, object value) => cmd.Parameters[name].Value = value;
+
     private static void BindAsset(SqliteCommand cmd, TrackAsset a)
     {
         var m = a.Metadata;
-        cmd.Parameters.AddWithValue("@SourcePath", a.SourcePath);
-        cmd.Parameters.AddWithValue("@FileSize", a.FileSize);
-        cmd.Parameters.AddWithValue("@FileCreatedAt", Db(a.FileCreatedAt));
-        cmd.Parameters.AddWithValue("@FileModifiedAt", Db(a.FileModifiedAt));
-        cmd.Parameters.AddWithValue("@PartialHash", Db(a.PartialHash));
-        cmd.Parameters.AddWithValue("@FullHash", Db(a.FullHash));
-        cmd.Parameters.AddWithValue("@MetadataExtracted", a.MetadataExtracted ? 1 : 0);
+        Set(cmd, "@SourcePath", a.SourcePath);
+        Set(cmd, "@FileSize", a.FileSize);
+        Set(cmd, "@FileCreatedAt", Db(a.FileCreatedAt));
+        Set(cmd, "@FileModifiedAt", Db(a.FileModifiedAt));
+        Set(cmd, "@PartialHash", Db(a.PartialHash));
+        Set(cmd, "@FullHash", Db(a.FullHash));
+        Set(cmd, "@MetadataExtracted", a.MetadataExtracted ? 1 : 0);
 
-        cmd.Parameters.AddWithValue("@Title", Db(m?.Title));
-        cmd.Parameters.AddWithValue("@Artist", Db(m?.Artist));
-        cmd.Parameters.AddWithValue("@AlbumArtist", Db(m?.AlbumArtist));
-        cmd.Parameters.AddWithValue("@Album", Db(m?.Album));
-        cmd.Parameters.AddWithValue("@TrackNumber", Db(m?.TrackNumber));
-        cmd.Parameters.AddWithValue("@TrackTotal", Db(m?.TrackTotal));
-        cmd.Parameters.AddWithValue("@DiscNumber", Db(m?.DiscNumber));
-        cmd.Parameters.AddWithValue("@DiscTotal", Db(m?.DiscTotal));
-        cmd.Parameters.AddWithValue("@Year", Db(m?.Year));
-        cmd.Parameters.AddWithValue("@OriginalYear", Db(m?.OriginalYear));
-        cmd.Parameters.AddWithValue("@Genre", Db(m?.Genre));
-        cmd.Parameters.AddWithValue("@Composer", Db(m?.Composer));
-        cmd.Parameters.AddWithValue("@Conductor", Db(m?.Conductor));
-        cmd.Parameters.AddWithValue("@Label", Db(m?.Label));
-        cmd.Parameters.AddWithValue("@CatalogNumber", Db(m?.CatalogNumber));
-        cmd.Parameters.AddWithValue("@Isrc", Db(m?.Isrc));
-        cmd.Parameters.AddWithValue("@Comment", Db(m?.Comment));
-        cmd.Parameters.AddWithValue("@Rating", Db(m?.Rating));
-        cmd.Parameters.AddWithValue("@Bpm", Db(m?.Bpm));
-        cmd.Parameters.AddWithValue("@IsCompilation", m?.IsCompilation == true ? 1 : 0);
-        cmd.Parameters.AddWithValue("@FormatLabel", Db(m?.FormatLabel));
-        cmd.Parameters.AddWithValue("@CodecName", Db(m?.CodecName));
-        cmd.Parameters.AddWithValue("@SampleRate", Db(m?.SampleRate));
-        cmd.Parameters.AddWithValue("@BitDepth", Db(m?.BitDepth));
-        cmd.Parameters.AddWithValue("@Bitrate", Db(m?.Bitrate));
-        cmd.Parameters.AddWithValue("@Channels", Db(m?.Channels));
-        cmd.Parameters.AddWithValue("@DurationSeconds", m?.DurationSeconds ?? 0);
-        cmd.Parameters.AddWithValue("@IsLossless", m?.IsLossless.HasValue == true ? (m.IsLossless.Value ? 1 : 0) : DBNull.Value);
-        cmd.Parameters.AddWithValue("@IsVbr", m?.IsVbr == true ? 1 : 0);
-        cmd.Parameters.AddWithValue("@ReplayGainTrackGain", Db(m?.ReplayGainTrackGain));
-        cmd.Parameters.AddWithValue("@ReplayGainAlbumGain", Db(m?.ReplayGainAlbumGain));
-        cmd.Parameters.AddWithValue("@DynamicRange", Db(m?.DynamicRange));
-        cmd.Parameters.AddWithValue("@HasEmbeddedArt", m?.HasEmbeddedArt == true ? 1 : 0);
-        cmd.Parameters.AddWithValue("@EmbeddedArtCount", m?.EmbeddedArtCount ?? 0);
-        cmd.Parameters.AddWithValue("@EmbeddedArtMime", Db(m?.EmbeddedArtMime));
-        cmd.Parameters.AddWithValue("@HasEmbeddedLyrics", m?.HasEmbeddedLyrics == true ? 1 : 0);
-        cmd.Parameters.AddWithValue("@HasSyncedLyrics", m?.HasSyncedLyrics == true ? 1 : 0);
-        cmd.Parameters.AddWithValue("@HasEmbeddedCueSheet", m?.HasEmbeddedCueSheet == true ? 1 : 0);
+        Set(cmd, "@Title", Db(m?.Title));
+        Set(cmd, "@Artist", Db(m?.Artist));
+        Set(cmd, "@AlbumArtist", Db(m?.AlbumArtist));
+        Set(cmd, "@Album", Db(m?.Album));
+        Set(cmd, "@TrackNumber", Db(m?.TrackNumber));
+        Set(cmd, "@TrackTotal", Db(m?.TrackTotal));
+        Set(cmd, "@DiscNumber", Db(m?.DiscNumber));
+        Set(cmd, "@DiscTotal", Db(m?.DiscTotal));
+        Set(cmd, "@Year", Db(m?.Year));
+        Set(cmd, "@OriginalYear", Db(m?.OriginalYear));
+        Set(cmd, "@Genre", Db(m?.Genre));
+        Set(cmd, "@Composer", Db(m?.Composer));
+        Set(cmd, "@Conductor", Db(m?.Conductor));
+        Set(cmd, "@Label", Db(m?.Label));
+        Set(cmd, "@CatalogNumber", Db(m?.CatalogNumber));
+        Set(cmd, "@Isrc", Db(m?.Isrc));
+        Set(cmd, "@Comment", Db(m?.Comment));
+        Set(cmd, "@Rating", Db(m?.Rating));
+        Set(cmd, "@Bpm", Db(m?.Bpm));
+        Set(cmd, "@IsCompilation", m?.IsCompilation == true ? 1 : 0);
+        Set(cmd, "@FormatLabel", Db(m?.FormatLabel));
+        Set(cmd, "@CodecName", Db(m?.CodecName));
+        Set(cmd, "@SampleRate", Db(m?.SampleRate));
+        Set(cmd, "@BitDepth", Db(m?.BitDepth));
+        Set(cmd, "@Bitrate", Db(m?.Bitrate));
+        Set(cmd, "@Channels", Db(m?.Channels));
+        Set(cmd, "@DurationSeconds", m?.DurationSeconds ?? 0);
+        Set(cmd, "@IsLossless", m?.IsLossless.HasValue == true ? (m.IsLossless.Value ? 1 : 0) : DBNull.Value);
+        Set(cmd, "@IsVbr", m?.IsVbr == true ? 1 : 0);
+        Set(cmd, "@ReplayGainTrackGain", Db(m?.ReplayGainTrackGain));
+        Set(cmd, "@ReplayGainAlbumGain", Db(m?.ReplayGainAlbumGain));
+        Set(cmd, "@DynamicRange", Db(m?.DynamicRange));
+        Set(cmd, "@HasEmbeddedArt", m?.HasEmbeddedArt == true ? 1 : 0);
+        Set(cmd, "@EmbeddedArtCount", m?.EmbeddedArtCount ?? 0);
+        Set(cmd, "@EmbeddedArtMime", Db(m?.EmbeddedArtMime));
+        Set(cmd, "@HasEmbeddedLyrics", m?.HasEmbeddedLyrics == true ? 1 : 0);
+        Set(cmd, "@HasSyncedLyrics", m?.HasSyncedLyrics == true ? 1 : 0);
+        Set(cmd, "@HasEmbeddedCueSheet", m?.HasEmbeddedCueSheet == true ? 1 : 0);
 
-        cmd.Parameters.AddWithValue("@NormalizedArtist", Db(a.NormalizedArtist));
-        cmd.Parameters.AddWithValue("@NormalizedAlbumArtist", Db(a.NormalizedAlbumArtist));
-        cmd.Parameters.AddWithValue("@NormalizedGenre", Db(a.NormalizedGenre));
-        cmd.Parameters.AddWithValue("@NormalizedLabel", Db(a.NormalizedLabel));
-        cmd.Parameters.AddWithValue("@OutputPath", Db(a.OutputPath));
-        cmd.Parameters.AddWithValue("@Status", a.Status.ToString());
-        cmd.Parameters.AddWithValue("@ErrorMessage", Db(a.ErrorMessage));
-        cmd.Parameters.AddWithValue("@ProcessedAt", Db(a.ProcessedAt));
-        cmd.Parameters.AddWithValue("@DuplicateGroupId", Db(a.DuplicateGroupId));
-        cmd.Parameters.AddWithValue("@IsKeptInDuplicateGroup", a.IsKeptInDuplicateGroup ? 1 : 0);
+        Set(cmd, "@NormalizedArtist", Db(a.NormalizedArtist));
+        Set(cmd, "@NormalizedAlbumArtist", Db(a.NormalizedAlbumArtist));
+        Set(cmd, "@NormalizedGenre", Db(a.NormalizedGenre));
+        Set(cmd, "@NormalizedLabel", Db(a.NormalizedLabel));
+        Set(cmd, "@OutputPath", Db(a.OutputPath));
+        Set(cmd, "@Status", a.Status.ToString());
+        Set(cmd, "@ErrorMessage", Db(a.ErrorMessage));
+        Set(cmd, "@ProcessedAt", Db(a.ProcessedAt));
+        Set(cmd, "@DuplicateGroupId", Db(a.DuplicateGroupId));
+        Set(cmd, "@IsKeptInDuplicateGroup", a.IsKeptInDuplicateGroup ? 1 : 0);
     }
 
-    private static TrackAsset ReadAsset(SqliteDataReader r)
+    private static TrackAsset ReadAsset(SqliteDataReader r, Ordinals o)
     {
-        var isLosslessInt = Int(r, "IsLossless");
+        var isLosslessInt = Int(r, o["IsLossless"]);
         var meta = new AudioMetadata
         {
-            Title               = Str(r, "Title"),
-            Artist              = Str(r, "Artist"),
-            AlbumArtist         = Str(r, "AlbumArtist"),
-            Album               = Str(r, "Album"),
-            TrackNumber         = Int(r, "TrackNumber"),
-            TrackTotal          = Int(r, "TrackTotal"),
-            DiscNumber          = Int(r, "DiscNumber"),
-            DiscTotal           = Int(r, "DiscTotal"),
-            Year                = Int(r, "Year"),
-            OriginalYear        = Int(r, "OriginalYear"),
-            Genre               = Str(r, "Genre"),
-            Composer            = Str(r, "Composer"),
-            Conductor           = Str(r, "Conductor"),
-            Label               = Str(r, "Label"),
-            CatalogNumber       = Str(r, "CatalogNumber"),
-            Isrc                = Str(r, "Isrc"),
-            Comment             = Str(r, "Comment"),
-            Rating              = Int(r, "Rating"),
-            Bpm                 = Int(r, "Bpm"),
-            IsCompilation       = Int(r, "IsCompilation") == 1,
-            FormatLabel         = Str(r, "FormatLabel"),
-            CodecName           = Str(r, "CodecName"),
-            SampleRate          = Int(r, "SampleRate"),
-            BitDepth            = Int(r, "BitDepth"),
-            Bitrate             = Int(r, "Bitrate"),
-            Channels            = Int(r, "Channels"),
-            DurationSeconds     = Real(r, "DurationSeconds") ?? 0,
+            Title               = Str(r, o["Title"]),
+            Artist              = Str(r, o["Artist"]),
+            AlbumArtist         = Str(r, o["AlbumArtist"]),
+            Album               = Str(r, o["Album"]),
+            TrackNumber         = Int(r, o["TrackNumber"]),
+            TrackTotal          = Int(r, o["TrackTotal"]),
+            DiscNumber          = Int(r, o["DiscNumber"]),
+            DiscTotal           = Int(r, o["DiscTotal"]),
+            Year                = Int(r, o["Year"]),
+            OriginalYear        = Int(r, o["OriginalYear"]),
+            Genre               = Str(r, o["Genre"]),
+            Composer            = Str(r, o["Composer"]),
+            Conductor           = Str(r, o["Conductor"]),
+            Label               = Str(r, o["Label"]),
+            CatalogNumber       = Str(r, o["CatalogNumber"]),
+            Isrc                = Str(r, o["Isrc"]),
+            Comment             = Str(r, o["Comment"]),
+            Rating              = Int(r, o["Rating"]),
+            Bpm                 = Int(r, o["Bpm"]),
+            IsCompilation       = Int(r, o["IsCompilation"]) == 1,
+            FormatLabel         = Str(r, o["FormatLabel"]),
+            CodecName           = Str(r, o["CodecName"]),
+            SampleRate          = Int(r, o["SampleRate"]),
+            BitDepth            = Int(r, o["BitDepth"]),
+            Bitrate             = Int(r, o["Bitrate"]),
+            Channels            = Int(r, o["Channels"]),
+            DurationSeconds     = Real(r, o["DurationSeconds"]) ?? 0,
             IsLossless          = isLosslessInt.HasValue ? isLosslessInt.Value == 1 : null,
-            IsVbr               = Int(r, "IsVbr") == 1,
-            ReplayGainTrackGain = Str(r, "ReplayGainTrackGain"),
-            ReplayGainAlbumGain = Str(r, "ReplayGainAlbumGain"),
-            DynamicRange        = Str(r, "DynamicRange"),
-            HasEmbeddedArt      = Int(r, "HasEmbeddedArt") == 1,
-            EmbeddedArtCount    = Int(r, "EmbeddedArtCount") ?? 0,
-            EmbeddedArtMime     = Str(r, "EmbeddedArtMime"),
-            HasEmbeddedLyrics   = Int(r, "HasEmbeddedLyrics") == 1,
-            HasSyncedLyrics     = Int(r, "HasSyncedLyrics") == 1,
-            HasEmbeddedCueSheet = Int(r, "HasEmbeddedCueSheet") == 1,
+            IsVbr               = Int(r, o["IsVbr"]) == 1,
+            ReplayGainTrackGain = Str(r, o["ReplayGainTrackGain"]),
+            ReplayGainAlbumGain = Str(r, o["ReplayGainAlbumGain"]),
+            DynamicRange        = Str(r, o["DynamicRange"]),
+            HasEmbeddedArt      = Int(r, o["HasEmbeddedArt"]) == 1,
+            EmbeddedArtCount    = Int(r, o["EmbeddedArtCount"]) ?? 0,
+            EmbeddedArtMime     = Str(r, o["EmbeddedArtMime"]),
+            HasEmbeddedLyrics   = Int(r, o["HasEmbeddedLyrics"]) == 1,
+            HasSyncedLyrics     = Int(r, o["HasSyncedLyrics"]) == 1,
+            HasEmbeddedCueSheet = Int(r, o["HasEmbeddedCueSheet"]) == 1,
         };
 
         return new TrackAsset
         {
-            Id                     = r.GetInt64(r.GetOrdinal("Id")),
-            SourcePath             = Str(r, "SourcePath") ?? string.Empty,
-            FileSize               = r.GetInt64(r.GetOrdinal("FileSize")),
-            FileCreatedAt          = Date(r, "FileCreatedAt") ?? default,
-            FileModifiedAt         = Date(r, "FileModifiedAt") ?? default,
-            PartialHash            = Str(r, "PartialHash"),
-            FullHash               = Str(r, "FullHash"),
-            MetadataExtracted      = Int(r, "MetadataExtracted") == 1,
+            Id                     = r.GetInt64(o["Id"]),
+            SourcePath             = Str(r, o["SourcePath"]) ?? string.Empty,
+            FileSize               = r.GetInt64(o["FileSize"]),
+            FileCreatedAt          = Date(r, o["FileCreatedAt"]) ?? default,
+            FileModifiedAt         = Date(r, o["FileModifiedAt"]) ?? default,
+            PartialHash            = Str(r, o["PartialHash"]),
+            FullHash               = Str(r, o["FullHash"]),
+            MetadataExtracted      = Int(r, o["MetadataExtracted"]) == 1,
             Metadata               = meta.IsEmpty ? null : meta,
-            NormalizedArtist       = Str(r, "NormalizedArtist"),
-            NormalizedAlbumArtist  = Str(r, "NormalizedAlbumArtist"),
-            NormalizedGenre        = Str(r, "NormalizedGenre"),
-            NormalizedLabel        = Str(r, "NormalizedLabel"),
-            OutputPath             = Str(r, "OutputPath"),
-            Status                 = Enum.TryParse<AssetStatus>(Str(r, "Status"), out var st) ? st : AssetStatus.Scanned,
-            ErrorMessage           = Str(r, "ErrorMessage"),
-            ProcessedAt            = Date(r, "ProcessedAt"),
-            DuplicateGroupId       = Str(r, "DuplicateGroupId"),
-            IsKeptInDuplicateGroup = Int(r, "IsKeptInDuplicateGroup") != 0,
+            NormalizedArtist       = Str(r, o["NormalizedArtist"]),
+            NormalizedAlbumArtist  = Str(r, o["NormalizedAlbumArtist"]),
+            NormalizedGenre        = Str(r, o["NormalizedGenre"]),
+            NormalizedLabel        = Str(r, o["NormalizedLabel"]),
+            OutputPath             = Str(r, o["OutputPath"]),
+            Status                 = Enum.TryParse<AssetStatus>(Str(r, o["Status"]), out var st) ? st : AssetStatus.Scanned,
+            ErrorMessage           = Str(r, o["ErrorMessage"]),
+            ProcessedAt            = Date(r, o["ProcessedAt"]),
+            DuplicateGroupId       = Str(r, o["DuplicateGroupId"]),
+            IsKeptInDuplicateGroup = Int(r, o["IsKeptInDuplicateGroup"]) != 0,
         };
     }
+
+    /// <summary>列名 → 列位置。リーダーごとに一度だけ引いて、行ごとの GetOrdinal を省く</summary>
+    private sealed class Ordinals
+    {
+        private readonly Dictionary<string, int> _map = new(StringComparer.OrdinalIgnoreCase);
+
+        public Ordinals(SqliteDataReader r)
+        {
+            for (int i = 0; i < r.FieldCount; i++) _map[r.GetName(i)] = i;
+        }
+
+        public int this[string column] => _map[column];
+    }
+
+    [GeneratedRegex(@"@\w+")]
+    private static partial Regex ParameterNameRegex();
 
     public void Dispose() => _connection.Dispose();
 }
