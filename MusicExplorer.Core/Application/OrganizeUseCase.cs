@@ -342,6 +342,9 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                 needs.Select(a => a.SourcePath).ToList(),
                 Math.Clamp(s.MaxDegreeOfParallelism * 2, 2, 16),
                 readProgress, ct).ConfigureAwait(false);
+            // 中断されたときは読めた分だけが返る。下でタグを反映してから中断し、最後にキャッシュへ保存する
+            if (ct.IsCancellationRequested)
+                ctx.Add(LogEntry.Warn($"タグの読み取りを中断しました（{results.Count:N0} / {needs.Count:N0} 曲は読み取り済みとして保存し、次回は続きから読みます）"));
 
             int failures = 0;
             foreach (var a in needs)
@@ -358,10 +361,11 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                     a.ErrorMessage = $"メタデータ読み取り失敗: {r.Error}";
                     if (failures <= 20) ctx.Add(LogEntry.Warn($"タグを読み取れません: {a.FileName} - {r.Error}"));
                 }
-                else
+                else if (r != null)
                 {
                     a.MetadataExtracted = true;
                 }
+                // r == null: 中断で読まなかったファイル。読み取り済みにせず、次回読む
             }
             if (failures > 20) ctx.Add(LogEntry.Warn($"…ほか {failures - 20:N0} 件のファイルでタグを読み取れませんでした。"));
         }

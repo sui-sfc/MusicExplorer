@@ -34,6 +34,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         RestoreWindowPlacement();
         viewModel.LogAppended += (_, _) => ScrollLogToEnd();
         viewModel.OpenPlayerTabRequested += (_, _) => MainTabs.SelectedItem = PlayerTab;
+        viewModel.OpenTagManagerTabRequested += (_, _) => MainTabs.SelectedItem = TagManagerTab;
 
         LibraryList.SizeChanged += (_, e) => _vm.Library.SetAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
         LibraryList.PreviewMouseDown += (_, _) => LibraryList.Focus();
@@ -101,6 +102,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (e.Key == System.Windows.Input.Key.Enter && _vm.Library.OpenCommand.CanExecute(null))
         {
             _vm.Library.OpenCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+        // Backspace: アルバムの曲一覧からアルバム一覧へ戻る
+        if (e.Key == System.Windows.Input.Key.Back && _vm.Library.IsInsideAlbum)
+        {
+            _vm.Library.BackToAlbums();
+            if (_vm.Library.SelectedRow is { } row) LibraryList.ScrollIntoView(row);
             e.Handled = true;
         }
     }

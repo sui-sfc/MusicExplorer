@@ -151,7 +151,7 @@ internal static class AudioTestFactory
     }
 
     public static (OrganizeUseCase UseCase, SqliteAssetRepository Assets, OperationJournal Journal, StatsHistoryRepository History, UndoService Undo)
-        CreatePipeline(TempDir temp, MappingConfig? mappings = null)
+        CreatePipeline(TempDir temp, MappingConfig? mappings = null, IMetadataExtractor? extractor = null)
     {
         var dbDir = temp.Combine("db");
         var assets = new SqliteAssetRepository(Path.Combine(dbDir, "music_explorer.db"));
@@ -162,7 +162,7 @@ internal static class AudioTestFactory
         var resolver = new PathResolver(normalizer);
         var useCase = new OrganizeUseCase(
             new FileScanner(),
-            new AtlMetadataExtractor(),
+            extractor ?? new AtlMetadataExtractor(),
             normalizer,
             resolver,
             new DuplicateDetector(),

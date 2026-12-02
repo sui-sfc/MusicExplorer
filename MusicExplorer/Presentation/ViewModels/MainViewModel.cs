@@ -101,6 +101,7 @@ public sealed class MainViewModel : ViewModelBase
 
     public event EventHandler? LogAppended;
     public event EventHandler? OpenPlayerTabRequested;
+    public event EventHandler? OpenTagManagerTabRequested;
 
     public MainViewModel(
         IOrganizeUseCase useCase,
@@ -131,7 +132,7 @@ public sealed class MainViewModel : ViewModelBase
         _mappings = mappings;
 
         Statistics = new StatisticsViewModel();
-        Library = new LibraryViewModel(libraryService);
+        Library = new LibraryViewModel(libraryService, preferences);
         Preferences = preferences;
         ApplyPreferences(Preferences);
 
@@ -156,6 +157,14 @@ public sealed class MainViewModel : ViewModelBase
             lrclibClient,
             reloadLibraryCallback: () => Library.ReloadAsync(),
             appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
+
+        // ライブラリで選んだ曲・アルバムのタグ編集と、「タグ整備で開く」
+        Library.EnableTagEditing(metadataEnrichmentService, () => { TagManager.MarkDirty(); return Task.CompletedTask; });
+        Library.OpenInTagManagerRequested += async (_, tracks) =>
+        {
+            OpenTagManagerTabRequested?.Invoke(this, EventArgs.Empty);
+            await TagManager.FocusTracksAsync(tracks);
+        };
 
         Health = new LibraryHealthViewModel(
             libraryService,
@@ -339,7 +348,21 @@ public sealed class MainViewModel : ViewModelBase
         _ => "実行",
     };
 
-    public string AppVersion => $"v{Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0"}" + (AppPaths.IsPortable ? " (Portable)" : "");
+    public string AppVersion => BuildVersionText(Assembly.GetExecutingAssembly()) + (AppPaths.IsPortable ? " (Portable)" : "");
+
+    /// <summary>
+    /// 「v1.0.0 (abc1234)」のように、ビルド元のコミットも表示する（同じ版番号のビルドを見分けられるように）。
+    /// コミットは SDK がビルド時に InformationalVersion へ「+コミット」として埋め込む。
+    /// </summary>
+    public static string BuildVersionText(Assembly assembly)
+    {
+        var version = assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+        var info = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var plus = info?.IndexOf('+') ?? -1;
+        if (info == null || plus < 0 || plus + 1 >= info.Length) return $"v{version}";
+        var commit = info[(plus + 1)..];
+        return $"v{version} ({(commit.Length > 7 ? commit[..7] : commit)})";
+    }
     public string DataDirectory => AppPaths.DataDirectory;
 
     // テンプレートプレビュー（ハイレゾ FLAC サンプル）

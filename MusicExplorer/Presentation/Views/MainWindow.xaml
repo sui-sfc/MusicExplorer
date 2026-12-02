@@ -487,10 +487,18 @@
                     </TabItem.Header>
                     <DockPanel DataContext="{Binding Library}">
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,2">
-                            <ComboBox Width="185" Margin="0,0,6,4" ItemsSource="{Binding Artists}" SelectedItem="{Binding Artist}" ToolTip="アーティストで絞り込む"/>
-                            <ComboBox Width="185" Margin="0,0,6,4" ItemsSource="{Binding Albums}" SelectedItem="{Binding Album}" ToolTip="アルバムで絞り込む"/>
-                            <ComboBox Width="165" Margin="0,0,6,4" ItemsSource="{Binding SeriesList}" SelectedItem="{Binding Series}" ToolTip="作品・シリーズ（Grouping タグ）で横断絞り込み"/>
-                            <ComboBox Width="135" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}" ToolTip="ジャンルで絞り込む"/>
+                            <ComboBox Width="185" Margin="0,0,6,4" ItemsSource="{Binding Artists}" SelectedItem="{Binding Artist}"
+                                      IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label"
+                                      ToolTip="アーティストで絞り込む（文字を入力すると候補にジャンプします）"/>
+                            <ComboBox Width="185" Margin="0,0,6,4" ItemsSource="{Binding Albums}" SelectedItem="{Binding Album}"
+                                      IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label"
+                                      ToolTip="アルバムで絞り込む（文字を入力すると候補にジャンプします）"/>
+                            <ComboBox Width="165" Margin="0,0,6,4" ItemsSource="{Binding SeriesList}" SelectedItem="{Binding Series}"
+                                      IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label"
+                                      ToolTip="作品・シリーズ（Grouping タグ）で横断絞り込み（文字を入力すると候補にジャンプします）"/>
+                            <ComboBox Width="135" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}"
+                                      IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label"
+                                      ToolTip="ジャンルで絞り込む（文字を入力すると候補にジャンプします）"/>
                             <ComboBox Width="135" Margin="0,0,6,4" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" ToolTip="音質ティアで絞り込む"/>
                             <ComboBox Width="120" Margin="0,0,6,4" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" ToolTip="フォーマットで絞り込む"/>
                             <ComboBox Width="115" Margin="0,0,6,4" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"/>
@@ -525,8 +533,18 @@
                                 <Button Content="キャッシュ削除" Style="{StaticResource LinkButton}" Margin="10,0,0,0" VerticalAlignment="Center"
                                         Command="{Binding ClearCacheCommand}" ToolTip="ジャケットサムネイルキャッシュを削除します（楽曲やカバー本体は消えません）"/>
                             </StackPanel>
+                            <CheckBox DockPanel.Dock="Left" Content="アルバムごとに表示" IsChecked="{Binding AlbumView}" Margin="0,0,12,0"
+                                      ToolTip="オンにするとアルバム単位で並べます。アルバムをダブルクリック（または Enter）すると曲一覧を開きます"/>
                             <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
+                        <Border DockPanel.Dock="Top" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6"
+                                Padding="8,4" Margin="0,0,0,6" Visibility="{Binding IsInsideAlbum, Converter={StaticResource BoolToVis}}">
+                            <DockPanel>
+                                <ui:Button DockPanel.Dock="Left" Content="アルバム一覧へ戻る" Icon="{ui:SymbolIcon ArrowLeft24}" Padding="10,3"
+                                           Command="{Binding BackToAlbumsCommand}" Margin="0,0,10,0"/>
+                                <TextBlock Text="{Binding OpenedAlbumTitle}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </Border>
 
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -598,8 +616,13 @@
                                                         </Border.InputBindings>
                                                         <Border.ContextMenu>
                                                             <ContextMenu>
-                                                                <MenuItem Header="再生（既定のプレイヤー）" Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                <MenuItem Header="開く（アルバムは曲一覧・曲は再生）" Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                                           CommandParameter="{Binding}"/>
+                                                                <MenuItem Header="タグを編集" Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                          CommandParameter="{Binding}"/>
+                                                                <MenuItem Header="タグ整備で開く（作曲・編曲・作詞の取得など）" Command="{Binding PlacementTarget.Tag.OpenInTagManagerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                          CommandParameter="{Binding}"/>
+                                                                <Separator/>
                                                                 <MenuItem Header="エクスプローラーで表示" Command="{Binding PlacementTarget.Tag.ShowInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                                           CommandParameter="{Binding}"/>
                                                                 <MenuItem Header="パスをコピー" Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -686,14 +709,14 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <Grid Background="#0F172A">
-                                        <TextBlock Text="曲をクリックするとジャケット・詳細スペック・歌詞を表示します（矢印キーで移動・ダブルクリック/Enter で再生）"
+                                        <TextBlock Text="曲やアルバムをクリックすると、ジャケット・詳細・歌詞を表示し、タグも編集できます（矢印キーで移動・ダブルクリック / Enter でアルバムは曲一覧、曲は再生）"
                                                    Foreground="#94A3B8" TextWrapping="Wrap" TextAlignment="Center" Margin="20"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"/>
                                         <Image Source="{Binding Preview}" Stretch="Uniform"/>
                                     </Grid>
 
-                                    <TabControl Grid.Row="1" Margin="0,8,0,0" Padding="4">
+                                    <TabControl Grid.Row="1" Margin="0,8,0,0" Padding="4" SelectedIndex="{Binding DetailTabIndex}">
                                         <TabItem Header="詳細・音質">
                                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                                 <ItemsControl ItemsSource="{Binding SelectedDetails}">
@@ -728,10 +751,40 @@
                                                          Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}}"/>
                                             </DockPanel>
                                         </TabItem>
+                                        <TabItem Header="タグ編集">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Top" Text="{Binding EditTargetText}" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                                                <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0" Visibility="{Binding CanEditTags, Converter={StaticResource BoolToVis}}">
+                                                    <ui:Button Content="タグを書き込む" Appearance="Primary" Icon="{ui:SymbolIcon Save24}" Padding="10,4" Margin="0,0,6,0"
+                                                               Command="{Binding SaveTagsCommand}"
+                                                               ToolTip="変更した項目だけを書き込みます。書き換え前のタグは保存され、「タグ整備・歌詞」タブの「元に戻す」で戻せます"/>
+                                                    <Button Content="元の値に戻す" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding RevertTagEditsCommand}"/>
+                                                    <Button Content="タグ整備で開く" Style="{StaticResource SmallButton}" Margin="0" Command="{Binding OpenInTagManagerCommand}"
+                                                            ToolTip="このアルバムを選んだ状態で「タグ整備・歌詞」タブを開きます（作曲・編曲・作詞のオンライン取得など）"/>
+                                                </WrapPanel>
+                                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                                    <ItemsControl ItemsSource="{Binding EditFields}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Grid Margin="0,1">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="110"/>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+                                                                    <ui:TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                                                PlaceholderText="{Binding Placeholder}" IsEnabled="{Binding IsEnabled}" Padding="6,3"/>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </DockPanel>
+                                        </TabItem>
                                     </TabControl>
 
                                     <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0" IsEnabled="{Binding HasSelection}">
-                                        <Button Content="再生" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding OpenCommand}"/>
+                                        <Button Content="開く / 再生" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding OpenCommand}"/>
                                         <Button Content="エクスプローラーで表示" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding ShowInExplorerCommand}"/>
                                         <Button Content="歌詞ファイルを開く" Style="{StaticResource SmallButton}" Margin="0" Command="{Binding OpenLyricsCommand}"
                                                 Visibility="{Binding HasSelectedExternalLyrics, Converter={StaticResource BoolToVis}}"/>
@@ -1000,7 +1053,9 @@
                                         <StackPanel>
                                             <WrapPanel Margin="0,0,0,4">
                                                 <TextBlock Text="対象アルバム:" Style="{StaticResource FieldLabel}" FontWeight="SemiBold"/>
-                                                <ComboBox Width="340" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}" Margin="0,0,10,2"/>
+                                                <ComboBox Width="340" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}" Margin="0,0,10,2"
+                                                          IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="DisplayName"
+                                                          ToolTip="アルバム名を入力すると候補にジャンプします。ライブラリのアルバムを右クリック →「タグ整備で開く」でも選べます"/>
                                                 <TextBlock Text="検索アルバム名:" Style="{StaticResource FieldLabel}"/>
                                                 <TextBox Width="200" Text="{Binding SearchAlbum, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
                                                 <TextBlock Text="アーティスト:" Style="{StaticResource FieldLabel}"/>

@@ -117,7 +117,7 @@ public partial class App : WpfApplication
         {
             AppPaths.EnsureCreated();
             var sb = new StringBuilder()
-                .AppendLine($"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} (v{typeof(App).Assembly.GetName().Version}) ====")
+                .AppendLine($"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} ({Presentation.ViewModels.MainViewModel.BuildVersionText(typeof(App).Assembly)}) ====")
                 .AppendLine(ex?.ToString() ?? "(例外情報なし)");
             File.AppendAllText(AppPaths.CrashLog, sb.ToString());
         }
