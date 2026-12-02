@@ -82,4 +82,37 @@ public sealed class FileOperationTests
         Assert.False(a1.IsKeptInDuplicateGroup);
         Assert.Equal(AssetStatus.Duplicate, a1.Status);
     }
+
+    [Fact]
+    public async Task FileOperator_FastMove_MovesFileAndHandlesCollisions()
+    {
+        using var tmp = new TempDir();
+        var src1 = tmp.Combine("src1.flac");
+        var src2 = tmp.Combine("src2.flac");
+        var src3 = tmp.Combine("src3.flac");
+        var dst  = tmp.Combine("out", "track.flac");
+        File.WriteAllText(src1, "same-audio-content");
+        File.WriteAllText(src2, "same-audio-content");
+        File.WriteAllText(src3, "different-audio-content");
+
+        var op = new FileOperator();
+
+        var r1 = await op.MoveAsync(src1, dst, verify: false, fastCrossVolume: true);
+        Assert.Equal(FileOpOutcome.Done, r1.Outcome);
+        Assert.Equal(dst, r1.Path);
+        Assert.False(File.Exists(src1));
+        Assert.True(File.Exists(dst));
+
+        // 同一内容はスキップして元を残す
+        var r2 = await op.MoveAsync(src2, dst, verify: false, fastCrossVolume: true);
+        Assert.Equal(FileOpOutcome.AlreadyExists, r2.Outcome);
+        Assert.True(File.Exists(src2));
+
+        // 内容が違う場合は _001 連番で移動
+        var r3 = await op.MoveAsync(src3, dst, verify: false, fastCrossVolume: true);
+        Assert.Equal(FileOpOutcome.Done, r3.Outcome);
+        Assert.Equal(tmp.Combine("out", "track_001.flac"), r3.Path);
+        Assert.False(File.Exists(src3));
+        Assert.True(File.Exists(r3.Path));
+    }
 }

@@ -29,6 +29,11 @@ public interface IDeviceStorage
         string deviceRelativePath,
         bool verifyCopies = true,
         CancellationToken cancellationToken = default);
+
+    /// <summary>直接移動時に転送完了後の元ファイルをプレイヤー上から削除する</summary>
+    Task DeleteFromDeviceAsync(
+        string deviceFilePath,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>接続中のオーディオプレイヤー・ストレージを検出するプロバイダ</summary>
@@ -168,6 +173,21 @@ public sealed class FileSystemDeviceStorage : IDeviceStorage
         var cleanRel = deviceRelativePath.TrimStart('/', '\\');
         var destPath = Path.Combine(baseDir, cleanRel);
         return _fileOperator.CopyAsync(localSourcePath, destPath, verifyCopies, knownSourceHash: null, cancellationToken);
+    }
+
+    public Task DeleteFromDeviceAsync(string deviceFilePath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (File.Exists(deviceFilePath))
+        {
+            var dir = Path.GetDirectoryName(deviceFilePath);
+            File.Delete(deviceFilePath);
+            var rootNorm = PathUtil.NormalizeDirectory(Info.RootPath);
+            var stopAt = ResolveMusicBase(rootNorm, Info.MusicSubFolder);
+            if (!Directory.Exists(stopAt)) stopAt = rootNorm;
+            PathUtil.DeleteEmptyParents(dir, stopAt);
+        }
+        return Task.CompletedTask;
     }
 
     private static string ResolveMusicBase(string rootNorm, string musicSubFolder)

@@ -373,6 +373,29 @@ internal sealed class MtpDeviceStorage : IDeviceStorage
         }
     }
 
+    public async Task DeleteFromDeviceAsync(string deviceFilePath, CancellationToken cancellationToken = default)
+    {
+        await _deviceLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var device = FindDevice() ?? throw new IOException($"プレイヤーが切断されました: {Info.DeviceName}");
+            device.Connect();
+            try
+            {
+                if (await device.FileExistsAsync(deviceFilePath, cancellationToken).ConfigureAwait(false))
+                    await device.DeleteFileAsync(deviceFilePath, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                try { device.Disconnect(); } catch { }
+            }
+        }
+        finally
+        {
+            _deviceLock.Release();
+        }
+    }
+
     private static async Task EnsureRemoteDirectoryAsync(MediaDevice device, string rootPath, string targetDir, CancellationToken ct)
     {
         if (await device.DirectoryExistsAsync(targetDir, ct).ConfigureAwait(false)) return;

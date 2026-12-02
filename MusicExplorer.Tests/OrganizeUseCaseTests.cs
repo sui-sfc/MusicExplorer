@@ -2,6 +2,7 @@ using System.Text;
 using MusicExplorer.Application;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Enums;
+using MusicExplorer.Infrastructure;
 
 namespace MusicExplorer.Tests;
 
@@ -299,5 +300,117 @@ public sealed class OrganizeUseCaseTests
         Assert.True(File.Exists(Path.Combine(outDir, "info.txt")));
         Assert.Equal(2, res.TransferredLyricsCount);
         Assert.Equal(1, res.TransferredAlbumCompanionsCount);
+    }
+
+    [Fact]
+    public async Task Move_InPlace_ReorganizesSameRootFolder_SkipsAlreadyOrganized_CleansEmptySubfolders_AndUndoRestores()
+    {
+        using var tmp = new TempDir();
+        var root = tmp.Combine("music_root");
+
+        // 1. 未整理のサブフォルダにあるアルバム（曲 + .lrc + cover.jpg）
+        var messyDir = Path.Combine(root, "Unsorted_Downloads");
+        var messyWav = AudioTestFactory.CreateTaggedWav(
+            Path.Combine(messyDir, "raw_01.wav"),
+            title: "So What", artist: "Miles Davis", albumArtist: "Miles Davis",
+            album: "Kind of Blue", year: 1959, trackNumber: 1, sampleRate: 96000, bitDepth: 24, sampleSeed: 31);
+        var messyLrc = Path.Combine(messyDir, "raw_01.lrc");
+        var messyCover = Path.Combine(messyDir, "cover.jpg");
+        File.WriteAllText(messyLrc, "[00:00.00] So What\n", Encoding.UTF8);
+        File.WriteAllBytes(messyCover, AudioTestFactory.MinimalJpeg);
+
+        // 2. 既に正しい配置になっているアルバム（スキップされてそのまま残るべき）
+        var organizedDir = Path.Combine(root, "Bill Evans", "1961 - Waltz for Debby");
+        var organizedWav = AudioTestFactory.CreateTaggedWav(
+            Path.Combine(organizedDir, "01 - Waltz for Debby.wav"),
+            title: "Waltz for Debby", artist: "Bill Evans", albumArtist: "Bill Evans",
+            album: "Waltz for Debby", year: 1961, trackNumber: 1, sampleRate: 44100, bitDepth: 16, sampleSeed: 32);
+        var organizedLrc = Path.Combine(organizedDir, "01 - Waltz for Debby.lrc");
+        var organizedCover = Path.Combine(organizedDir, "cover.jpg");
+        File.WriteAllText(organizedLrc, "[00:00.00] Waltz\n", Encoding.UTF8);
+        File.WriteAllBytes(organizedCover, AudioTestFactory.MinimalPng);
+
+        var (useCase, assets, journal, history, undo) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+
+        var res = await useCase.ExecuteAsync(new AppSettings
+        {
+            InputDirectory          = root,
+            OutputDirectory         = root,
+            FolderTemplate          = "{albumartist}/{year} - {album}",
+            FileNameTemplate        = "{track} - {title}",
+            Mode                    = OperationMode.Move,
+            AllowInPlaceMove        = true,
+            FastDirectMove          = true,
+            IncludeLyricsSidecars   = true,
+            IncludeAlbumCompanions  = true,
+            CleanEmptySourceFolders = true,
+            ExportEmbeddedCoverArt  = false,
+        });
+
+        Assert.Equal(2, res.TotalScanned);
+        Assert.Equal(1, res.TotalProcessed); // 未整理の1曲のみ移動
+        Assert.Equal(1, res.TotalSkipped);   // 既に所定位置の1曲はスキップ
+        Assert.Equal(0, res.TotalErrors);
+
+        // 未整理アルバムが同じルート内の正しい構成へ移動され、空フォルダが片付いていること
+        var destDir = Path.Combine(root, "Miles Davis", "1959 - Kind of Blue");
+        Assert.True(File.Exists(Path.Combine(destDir, "01 - So What.wav")));
+        Assert.True(File.Exists(Path.Combine(destDir, "01 - So What.lrc")));
+        Assert.True(File.Exists(Path.Combine(destDir, "cover.jpg")));
+        Assert.False(Directory.Exists(messyDir));
+        Assert.True(Directory.Exists(root));
+
+        // 既に整理済みだったアルバムはそのまま無傷
+        Assert.True(File.Exists(organizedWav));
+        Assert.True(File.Exists(organizedLrc));
+        Assert.True(File.Exists(organizedCover));
+
+        // Undo で元の未整理フォルダへ復元可能
+        var undoRes = await undo.UndoAsync(res.RunId, root);
+        Assert.Equal(0, undoRes.Failed);
+        Assert.True(File.Exists(messyWav));
+        Assert.True(File.Exists(messyLrc));
+        Assert.True(File.Exists(messyCover));
+    }
+
+    [Fact]
+    public void SettingsValidator_AllowInPlaceMove_ControlsSameFolderValidation()
+    {
+        using var tmp = new TempDir();
+        var root = tmp.Combine("same_dir");
+        Directory.CreateDirectory(root);
+        var resolver = new PathResolver(new Normalizer());
+
+        // AllowInPlaceMove = false の MOVE はエラー
+        var disallowed = SettingsValidator.Validate(new AppSettings
+        {
+            InputDirectory   = root,
+            OutputDirectory  = root,
+            Mode             = OperationMode.Move,
+            AllowInPlaceMove = false,
+        }, resolver, checkWritable: false);
+        Assert.False(disallowed.IsValid);
+
+        // AllowInPlaceMove = true の MOVE は警告のみで許可
+        var allowed = SettingsValidator.Validate(new AppSettings
+        {
+            InputDirectory   = root,
+            OutputDirectory  = root,
+            Mode             = OperationMode.Move,
+            AllowInPlaceMove = true,
+        }, resolver, checkWritable: false);
+        Assert.True(allowed.IsValid);
+        Assert.NotEmpty(allowed.Warnings);
+
+        // COPY は AllowInPlaceMove = true でも同一フォルダはエラーのまま
+        var copySame = SettingsValidator.Validate(new AppSettings
+        {
+            InputDirectory   = root,
+            OutputDirectory  = root,
+            Mode             = OperationMode.Copy,
+            AllowInPlaceMove = true,
+        }, resolver, checkWritable: false);
+        Assert.False(copySame.IsValid);
     }
 }

@@ -35,8 +35,12 @@ public static class SettingsValidator
         {
             if (PathUtil.PathEquals(s.InputDirectory, s.OutputDirectory))
             {
-                if (writes) errors.Add("入力フォルダと保存先フォルダが同じです。別のフォルダを指定してください。");
-                else warnings.Add("入力フォルダと保存先フォルダが同じです。");
+                if (s.Mode == OperationMode.Move && s.AllowInPlaceMove)
+                    warnings.Add("入力フォルダと保存先フォルダが同じです（その場直接移動モードでフォルダ構成を再構築します）。");
+                else if (writes)
+                    errors.Add("入力フォルダと保存先フォルダが同じです。別のフォルダを指定するか、「詳細オプション」で「同じフォルダ内でその場直接移動を許可」をオンにしてください。");
+                else
+                    warnings.Add("入力フォルダと保存先フォルダが同じです。");
             }
             else if (PathUtil.IsSameOrUnder(s.OutputDirectory, s.InputDirectory))
                 warnings.Add("保存先フォルダが入力フォルダの中にあります（保存先フォルダはスキャン対象から除外します）。");

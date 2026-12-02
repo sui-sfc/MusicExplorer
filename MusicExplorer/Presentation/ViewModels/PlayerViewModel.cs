@@ -143,6 +143,7 @@ public sealed class PlayerViewModel : ViewModelBase
     private string _pullDirectory = string.Empty;
     private bool _copyCompanions = true;
     private bool _setInputAfterPull;
+    private bool _fastDirectMove;
     private string _pullScope = "プレイヤーのみ（PC未登録曲）";
     private DeviceStorageItemViewModel? _pullSourceStorage;
     private DeviceStorageItemViewModel? _transferTargetStorage;
@@ -179,6 +180,7 @@ public sealed class PlayerViewModel : ViewModelBase
         _appendLogs = appendLogs;
 
         _pullDirectory = preferences.PlayerPullDirectory;
+        _fastDirectMove = preferences.FastDirectMove;
 
         RowsView = CollectionViewSource.GetDefaultView(Rows);
         RowsView.Filter = obj => obj is PlayerComparisonRowViewModel row && row.Matches(_filter, _search);
@@ -189,10 +191,12 @@ public sealed class PlayerViewModel : ViewModelBase
         AddInternalFolderCommand    = new AsyncRelayCommand(() => AddManualStorageAsync(DeviceStorageKind.Internal, "内蔵ストレージのフォルダを選択"), () => !IsBusy);
         AddMicroSdFolderCommand     = new AsyncRelayCommand(() => AddManualStorageAsync(DeviceStorageKind.MicroSd, "microSD / 外部ストレージのフォルダを選択"), () => !IsBusy);
         RemoveStorageCommand        = new AsyncRelayCommand(RemoveStorageAsync, p => !IsBusy && p is DeviceStorageItemViewModel { IsCustomRegistered: true });
-        BrowsePullDirectoryCommand  = new RelayCommand(() => { if (Dialogs.PickFolder("コピー先の PC フォルダを選択", PullDirectory) is { } d) PullDirectory = d; });
+        BrowsePullDirectoryCommand  = new RelayCommand(() => { if (Dialogs.PickFolder("保存先の PC フォルダを選択", PullDirectory) is { } d) PullDirectory = d; });
         OpenPullDirectoryCommand    = new RelayCommand(() => Shell.OpenFolder(PullDirectory), () => Directory.Exists(PullDirectory));
-        CopyFromStorageToPcCommand  = new AsyncRelayCommand(CopyFromStorageToPcAsync, () => !IsBusy && PullSourceStorage != null && HasComparison);
-        CopyBetweenStoragesCommand  = new AsyncRelayCommand(CopyBetweenStoragesAsync, () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
+        CopyFromStorageToPcCommand  = new AsyncRelayCommand(() => TransferFromStorageToPcAsync(moveSource: false), () => !IsBusy && PullSourceStorage != null && HasComparison);
+        MoveFromStorageToPcCommand  = new AsyncRelayCommand(() => TransferFromStorageToPcAsync(moveSource: true),  () => !IsBusy && PullSourceStorage != null && HasComparison);
+        CopyBetweenStoragesCommand  = new AsyncRelayCommand(() => TransferBetweenStoragesAsync(moveSource: false), () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
+        MoveBetweenStoragesCommand  = new AsyncRelayCommand(() => TransferBetweenStoragesAsync(moveSource: true),  () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
         TransferToPlayerCommand     = new AsyncRelayCommand(TransferToPlayerAsync, () => !IsBusy && TransferTargetStorage != null && HasComparison);
         SelectAllVisibleCommand     = new RelayCommand(() => { foreach (PlayerComparisonRowViewModel r in RowsView) r.IsSelected = true; });
         ClearSelectionCommand       = new RelayCommand(() => { foreach (var r in Rows) r.IsSelected = false; });
@@ -231,7 +235,9 @@ public sealed class PlayerViewModel : ViewModelBase
     public ICommand BrowsePullDirectoryCommand { get; }
     public ICommand OpenPullDirectoryCommand { get; }
     public ICommand CopyFromStorageToPcCommand { get; }
+    public ICommand MoveFromStorageToPcCommand { get; }
     public ICommand CopyBetweenStoragesCommand { get; }
+    public ICommand MoveBetweenStoragesCommand { get; }
     public ICommand TransferToPlayerCommand { get; }
     public ICommand SelectAllVisibleCommand { get; }
     public ICommand ClearSelectionCommand { get; }
@@ -263,6 +269,7 @@ public sealed class PlayerViewModel : ViewModelBase
     }
     public bool CopyCompanions { get => _copyCompanions; set => SetField(ref _copyCompanions, value); }
     public bool SetInputAfterPull { get => _setInputAfterPull; set => SetField(ref _setInputAfterPull, value); }
+    public bool FastDirectMove { get => _fastDirectMove; set => SetField(ref _fastDirectMove, value); }
     public string PullScope { get => _pullScope; set => SetField(ref _pullScope, value); }
 
     public DeviceStorageItemViewModel? PullSourceStorage
@@ -438,26 +445,30 @@ public sealed class PlayerViewModel : ViewModelBase
         }
     }
 
-    private async Task CopyFromStorageToPcAsync()
+    private async Task TransferFromStorageToPcAsync(bool moveSource)
     {
         if (IsBusy || PullSourceStorage == null || _lastSummary == null) return;
         if (string.IsNullOrWhiteSpace(PullDirectory))
         {
-            var picked = Dialogs.PickFolder("コピー先の PC フォルダを選択", null);
+            var picked = Dialogs.PickFolder("保存先の PC フォルダを選択", null);
             if (picked == null) return;
             PullDirectory = picked;
         }
 
         var tracks = ResolvePullTargets(PullSourceStorage.Id);
+        var verb = moveSource ? "直接移動" : "コピー";
         if (tracks.Count == 0)
         {
-            Dialogs.Info($"コピー対象の曲がありません（対象: {PullScope}）。");
+            Dialogs.Info($"{verb}対象の曲がありません（対象: {PullScope}）。");
             return;
         }
 
+        var warningNote = moveSource
+            ? "\n※転送後にプレイヤー側の元ファイルは削除されます（自己責任）。" + (FastDirectMove ? "\n※高速モード（検証省略）が有効です。" : "")
+            : "\n※既存ファイルは上書きしません。";
         if (!Dialogs.Confirm(
-            $"{PullSourceStorage.DeviceName}（{PullSourceStorage.StorageName}）から {tracks.Count:N0} 曲を PC へコピーしますか？\n\nコピー先: {PullDirectory}\n※既存ファイルは上書きしません。",
-            "ストレージからのコピー確認"))
+            $"{PullSourceStorage.DeviceName}（{PullSourceStorage.StorageName}）から {tracks.Count:N0} 曲を PC へ{verb}しますか？\n\n保存先: {PullDirectory}{warningNote}",
+            $"ストレージからの{verb}確認", warning: moveSource))
             return;
 
         IsBusy = true;
@@ -473,19 +484,21 @@ public sealed class PlayerViewModel : ViewModelBase
                 CopyCompanions,
                 _getVerifyCopies(),
                 progress,
-                _cts.Token);
+                _cts.Token,
+                moveSource: moveSource,
+                fastDirectMove: FastDirectMove);
 
             _appendLogs(res.Log);
-            StatusText = $"コピー完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
+            StatusText = $"{verb}完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
 
             if (SetInputAfterPull && res.CopiedTracks > 0)
                 _setInputDirectory(PullDirectory.Trim());
 
-            Dialogs.Info(StatusText, "コピー完了");
+            Dialogs.Info(StatusText, $"{verb}完了");
         }
         catch (OperationCanceledException)
         {
-            StatusText = "コピーを中断しました。";
+            StatusText = $"{verb}を中断しました。";
         }
         finally
         {
@@ -493,23 +506,30 @@ public sealed class PlayerViewModel : ViewModelBase
             _cts?.Dispose();
             _cts = null;
         }
+
+        if (moveSource)
+            await ScanAndCompareAsync();
     }
 
-    private async Task CopyBetweenStoragesAsync()
+    private async Task TransferBetweenStoragesAsync(bool moveSource)
     {
         if (IsBusy || PullSourceStorage == null || TransferTargetStorage == null || _lastSummary == null) return;
         if (PullSourceStorage.Id == TransferTargetStorage.Id) return;
 
         var tracks = ResolvePullTargets(PullSourceStorage.Id);
+        var verb = moveSource ? "直接移動" : "コピー";
         if (tracks.Count == 0)
         {
-            Dialogs.Info($"コピー対象の曲がありません（対象: {PullScope}）。");
+            Dialogs.Info($"{verb}対象の曲がありません（対象: {PullScope}）。");
             return;
         }
 
+        var warningNote = moveSource
+            ? "\n※転送後にコピー元ストレージのファイルは削除されます（自己責任）。" + (FastDirectMove ? "\n※高速モード（検証省略）が有効です。" : "")
+            : "（既存ファイルは上書きしません）";
         if (!Dialogs.Confirm(
-            $"{PullSourceStorage.FullLabel}\n  ↓\n{TransferTargetStorage.FullLabel}\n\n{tracks.Count:N0} 曲をコピーしますか？（既存ファイルは上書きしません）",
-            "ストレージ間コピーの確認"))
+            $"{PullSourceStorage.FullLabel}\n  ↓\n{TransferTargetStorage.FullLabel}\n\n{tracks.Count:N0} 曲を{verb}しますか？{warningNote}",
+            $"ストレージ間{verb}の確認", warning: moveSource))
             return;
 
         IsBusy = true;
@@ -524,15 +544,17 @@ public sealed class PlayerViewModel : ViewModelBase
                 CopyCompanions,
                 _getVerifyCopies(),
                 progress,
-                _cts.Token);
+                _cts.Token,
+                moveSource: moveSource,
+                fastDirectMove: FastDirectMove);
 
             _appendLogs(res.Log);
-            StatusText = $"ストレージ間コピー完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
-            Dialogs.Info(StatusText, "コピー完了");
+            StatusText = $"ストレージ間{verb}完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
+            Dialogs.Info(StatusText, $"{verb}完了");
         }
         catch (OperationCanceledException)
         {
-            StatusText = "コピーを中断しました。";
+            StatusText = $"{verb}を中断しました。";
         }
         finally
         {

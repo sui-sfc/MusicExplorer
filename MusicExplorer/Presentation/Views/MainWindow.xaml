@@ -270,6 +270,14 @@
                                     <CheckBox Content="MOVE 後に空になった入力フォルダを削除" IsChecked="{Binding CleanEmptySourceFolders}"/>
                                 </WrapPanel>
                                 <WrapPanel Margin="0,2,0,0">
+                                    <CheckBox Content="同じフォルダ内でその場直接移動（In-place MOVE）を許可する（同一ドライブなら一瞬）"
+                                              IsChecked="{Binding AllowInPlaceMove}"
+                                              ToolTip="「整理する音楽」と「保存先」に同じフォルダを指定して MOVE できるようにします。同一ドライブ内ならファイル実体をコピーせず直接移動（rename）するため高速です（自己責任）"/>
+                                    <CheckBox Content="高速直接移動（自己責任・別ドライブ MOVE の検証とディスク同期を省略）"
+                                              IsChecked="{Binding FastDirectMove}"
+                                              ToolTip="別ドライブへの MOVE 時に SHA-256 再読込検証と fsync（ディスク強制同期）を省略し、サイズ一致のみで元ファイルを削除します。高速ですが、転送中の異常やストレージ障害時の安全性は低下します（自己責任）"/>
+                                </WrapPanel>
+                                <WrapPanel Margin="0,2,0,0">
                                     <CheckBox Content="タグ（アーティスト・アルバム）がない曲は次のフォルダにまとめる:" IsChecked="{Binding UseNoMetadataFolder}" Margin="0,3,6,3"/>
                                     <TextBox Width="130" Text="{Binding NoMetadataFolderName, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding UseNoMetadataFolder}"/>
                                     <CheckBox Content="詳細ログ（調査用）" IsChecked="{Binding VerboseLog}" Margin="18,3,16,3"/>
@@ -858,9 +866,15 @@
                                     <ui:Button Content="PC へコピー" Icon="{ui:SymbolIcon ArrowDownload24}" Padding="10,4" Margin="0,0,6,2"
                                                Command="{Binding CopyFromStorageToPcCommand}"
                                                ToolTip="選択したコピー元（内蔵ストレージ等）の曲を PC へ安全にコピーします（上書き禁止）"/>
-                                    <ui:Button Content="別ストレージへコピー" Icon="{ui:SymbolIcon ArrowSwap24}" Padding="10,4" Margin="0,0,0,2"
+                                    <ui:Button Content="PC へ移動" Icon="{ui:SymbolIcon ArrowExportUp24}" Padding="10,4" Margin="0,0,6,2"
+                                               Command="{Binding MoveFromStorageToPcCommand}"
+                                               ToolTip="選択したコピー元（内蔵ストレージ等）の曲を PC へ移動し、元のストレージから削除します（自己責任）"/>
+                                    <ui:Button Content="別ストレージへコピー" Icon="{ui:SymbolIcon ArrowSwap24}" Padding="10,4" Margin="0,0,6,2"
                                                Command="{Binding CopyBetweenStoragesCommand}"
                                                ToolTip="コピー元（内蔵等）から右の転送先ストレージ（microSD 等）へ直接コピーします"/>
+                                    <ui:Button Content="別ストレージへ移動" Icon="{ui:SymbolIcon ArrowForward24}" Padding="10,4" Margin="0,0,0,2"
+                                               Command="{Binding MoveBetweenStoragesCommand}"
+                                               ToolTip="コピー元（内蔵等）から転送先ストレージ（microSD 等）へ移動し、元のストレージから削除します（自己責任）"/>
                                 </WrapPanel>
                                 <!-- PC → プレイヤー転送 & 共通オプション -->
                                 <WrapPanel>
@@ -870,7 +884,9 @@
                                                Command="{Binding TransferToPlayerCommand}"
                                                ToolTip="チェックした曲（チェック無しなら表示中の未転送曲すべて）を転送先ストレージへ転送します"/>
                                     <CheckBox Content="歌詞・ジャケットも一緒にコピー/転送" IsChecked="{Binding CopyCompanions}"/>
-                                    <CheckBox Content="PC へコピー後、そのフォルダを「整理する音楽」にセット" IsChecked="{Binding SetInputAfterPull}"/>
+                                    <CheckBox Content="PC へコピー/移動後、そのフォルダを「整理する音楽」にセット" IsChecked="{Binding SetInputAfterPull}"/>
+                                    <CheckBox Content="高速直接移動（検証省略・自己責任）" IsChecked="{Binding FastDirectMove}"
+                                              ToolTip="ストレージからの移動時に SHA-256 再読込検証とディスク同期を省略します（自己責任）"/>
                                 </WrapPanel>
                             </StackPanel>
                         </Border>

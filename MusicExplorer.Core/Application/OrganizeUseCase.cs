@@ -123,7 +123,18 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         bool writes = s.Mode != OperationMode.DryRun;
         var outputRoot = string.IsNullOrWhiteSpace(s.OutputDirectory) ? DryRunOutputPlaceholder : s.OutputDirectory;
 
+        bool isInPlace = !string.IsNullOrWhiteSpace(s.OutputDirectory)
+            && !string.IsNullOrWhiteSpace(s.InputDirectory)
+            && PathUtil.PathEquals(s.InputDirectory, s.OutputDirectory);
+
         ctx.Add(LogEntry.Info($"開始: モード={ModeLabel(s.Mode)}  入力={s.InputDirectory}  保存先={outputRoot}"));
+        if (writes && s.Mode == OperationMode.Move && (isInPlace || s.FastDirectMove))
+        {
+            var flags = new List<string>();
+            if (isInPlace) flags.Add("その場直接移動（In-place）");
+            if (s.FastDirectMove) flags.Add("高速直接移動（検証・ディスク同期省略・自己責任）");
+            ctx.Add(LogEntry.Warn("高速オプション有効: " + string.Join(" / ", flags)));
+        }
 
         try
         {
@@ -134,7 +145,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             // ----- 1. スキャン -----
             ctx.Report(RunPhase.Scanning, 0, 0, "", "楽曲ファイルを探しています...", force: true);
             var excluded = new List<string>();
-            if (!string.IsNullOrWhiteSpace(s.OutputDirectory)) excluded.Add(s.OutputDirectory);
+            if (!string.IsNullOrWhiteSpace(s.OutputDirectory) && !isInPlace) excluded.Add(s.OutputDirectory);
             if (!string.IsNullOrWhiteSpace(s.TrashDirectory)) excluded.Add(s.TrashDirectory);
 
             var scanOptions = new ScanOptions(
@@ -626,7 +637,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             }
 
             var r = move
-                ? await _fileOperator.MoveAsync(a.SourcePath, a.OutputPath!, s.VerifyCopies, a.FullHash, ct).ConfigureAwait(false)
+                ? await _fileOperator.MoveAsync(a.SourcePath, a.OutputPath!, s.VerifyCopies, a.FullHash, ct, fastCrossVolume: s.FastDirectMove).ConfigureAwait(false)
                 : await _fileOperator.CopyAsync(a.SourcePath, a.OutputPath!, s.VerifyCopies, a.FullHash, ct).ConfigureAwait(false);
 
             a.FullHash ??= r.Hash;
@@ -678,10 +689,15 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             try
             {
                 var dest = TrackSidecarDestination(sc.FullPath, a.SourcePath, mainDest);
+                if (PathUtil.PathEquals(sc.FullPath, dest))
+                {
+                    if (sc.Kind == CompanionKind.Lyrics) anyLyrics = true;
+                    continue;
+                }
                 var size = new FileInfo(sc.FullPath).Length;
                 var r = move
-                    ? await _fileOperator.MoveAsync(sc.FullPath, dest, verify: true, null, ct).ConfigureAwait(false)
-                    : await _fileOperator.CopyAsync(sc.FullPath, dest, verify: true, null, ct).ConfigureAwait(false);
+                    ? await _fileOperator.MoveAsync(sc.FullPath, dest, verify: !ctx.Settings.FastDirectMove, null, ct, fastCrossVolume: ctx.Settings.FastDirectMove).ConfigureAwait(false)
+                    : await _fileOperator.CopyAsync(sc.FullPath, dest, verify: ctx.Settings.VerifyCopies, null, ct).ConfigureAwait(false);
                 if (r.Outcome == FileOpOutcome.Done)
                 {
                     _journal.Record(ctx.RunId, kind, sc.FullPath, r.Path, r.Hash, size);
@@ -797,8 +813,10 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             }
 
             var destDir = destDirs[0];
+            bool sameFolder = PathUtil.PathEquals(sourceDir, destDir);
+
             // MOVE モードでも、元フォルダに除外・エラー・未処理曲が残っている場合は付属ファイルを消さずにコピーに留める
-            bool canSafelyMove = move && allInDir.All(a =>
+            bool canSafelyMove = move && !sameFolder && allInDir.All(a =>
                 a.Status == AssetStatus.Processed
                 || (a.Status == AssetStatus.Duplicate && !string.IsNullOrWhiteSpace(s.TrashDirectory)));
             var effectiveKind = canSafelyMove ? OperationKind.Move : OperationKind.Copy;
@@ -808,12 +826,21 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             {
                 ct.ThrowIfCancellationRequested();
                 if (!File.Exists(comp.FullPath)) continue;
+
+                if (sameFolder)
+                {
+                    if (comp.Kind == CompanionKind.Artwork
+                        && (AudioFormats.IsFrontCoverFileName(comp.FileName) || bestPlacedCover == null))
+                        bestPlacedCover = comp.FullPath;
+                    continue;
+                }
+
                 var destPath = Path.Combine(destDir, comp.FileName);
                 try
                 {
                     var size = new FileInfo(comp.FullPath).Length;
                     var r = canSafelyMove
-                        ? await _fileOperator.MoveAsync(comp.FullPath, destPath, s.VerifyCopies, null, ct).ConfigureAwait(false)
+                        ? await _fileOperator.MoveAsync(comp.FullPath, destPath, s.VerifyCopies, null, ct, fastCrossVolume: s.FastDirectMove).ConfigureAwait(false)
                         : await _fileOperator.CopyAsync(comp.FullPath, destPath, s.VerifyCopies, null, ct).ConfigureAwait(false);
                     if (r.Outcome == FileOpOutcome.Done)
                     {

@@ -159,4 +159,67 @@ public sealed class PlayerSyncTests
         Assert.Equal(0, after.NotTransferredCount);
         Assert.Equal("microSD", after.FindPresence(wav, new FileInfo(wav).Length).BadgeText);
     }
+
+    [Fact]
+    public async Task MoveFromStorageToPc_AndMoveBetweenStorages_MovesTracksAndLyrics_DeletesSource()
+    {
+        using var tmp = new TempDir();
+        var internalDir = tmp.Combine("dap_internal");
+        var sdDir       = tmp.Combine("dap_microsd");
+        var pullDest    = tmp.Combine("pc_pulled");
+
+        // 内蔵ストレージに 2 曲（＋各 .lrc と共有 cover.jpg）を配置
+        var albDir = Path.Combine(internalDir, "MUSIC", "LiveSession");
+        var t1 = AudioTestFactory.CreateTaggedWav(Path.Combine(albDir, "01 - Opening.wav"),
+            title: "Opening", artist: "Artist", albumArtist: "Artist", album: "LiveSession", year: 2025, sampleSeed: 21);
+        var t2 = AudioTestFactory.CreateTaggedWav(Path.Combine(albDir, "02 - Encore.wav"),
+            title: "Encore", artist: "Artist", albumArtist: "Artist", album: "LiveSession", year: 2025, sampleSeed: 22);
+        var lrc1 = Path.Combine(albDir, "01 - Opening.lrc");
+        var lrc2 = Path.Combine(albDir, "02 - Encore.lrc");
+        var cover = Path.Combine(albDir, "cover.jpg");
+        File.WriteAllText(lrc1, "[00:00.00] Opening\n", Encoding.UTF8);
+        File.WriteAllText(lrc2, "[00:00.00] Encore\n", Encoding.UTF8);
+        File.WriteAllBytes(cover, AudioTestFactory.MinimalJpeg);
+        Directory.CreateDirectory(Path.Combine(sdDir, "MUSIC"));
+
+        var (_, assets, journal, history, _) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+
+        var internalStorage = FileSystemDeviceStorage.FromFolder(internalDir, "内蔵", DeviceStorageKind.Internal, "DAP", "MUSIC");
+        var sdStorage       = FileSystemDeviceStorage.FromFolder(sdDir, "microSD", DeviceStorageKind.MicroSd, "DAP", "MUSIC");
+        var syncService     = new PlayerSyncService(new PathResolver(new Normalizer()), journal);
+
+        var initial = await syncService.CompareAsync([], [internalStorage, sdStorage]);
+        var devTracks = initial.Items.Select(i => i.DeviceOnlyFile!).OrderBy(f => f.FileName).ToList();
+        Assert.Equal(2, devTracks.Count);
+
+        // 1曲目を内蔵 → PC へ直接移動（高速モード）
+        var moveToPc = await syncService.CopyFromStorageToPcAsync(
+            internalStorage, [devTracks[0]], pullDest,
+            includeCompanions: true, verifyCopies: false,
+            moveSource: true, fastDirectMove: true);
+
+        Assert.Equal(1, moveToPc.CopiedTracks);
+        Assert.Equal(0, moveToPc.Failed);
+        Assert.True(File.Exists(Path.Combine(pullDest, "LiveSession", "01 - Opening.wav")));
+        Assert.True(File.Exists(Path.Combine(pullDest, "LiveSession", "01 - Opening.lrc")));
+        Assert.True(File.Exists(Path.Combine(pullDest, "LiveSession", "cover.jpg")));
+        Assert.False(File.Exists(t1));    // 曲本体は内蔵から削除
+        Assert.False(File.Exists(lrc1));  // 曲固有の歌詞も内蔵から削除
+        Assert.True(File.Exists(cover));  // アルバム共有ジャケットは2曲目が残るため安全に保持
+
+        // 2曲目を内蔵 → microSD へ直接移動（高速モード）
+        var moveToSd = await syncService.CopyBetweenStoragesAsync(
+            internalStorage, sdStorage, [devTracks[1]],
+            includeCompanions: true, verifyCopies: false,
+            moveSource: true, fastDirectMove: true);
+
+        Assert.Equal(1, moveToSd.CopiedTracks);
+        Assert.Equal(0, moveToSd.Failed);
+        Assert.True(File.Exists(Path.Combine(sdDir, "MUSIC", "LiveSession", "02 - Encore.wav")));
+        Assert.True(File.Exists(Path.Combine(sdDir, "MUSIC", "LiveSession", "02 - Encore.lrc")));
+        Assert.True(File.Exists(Path.Combine(sdDir, "MUSIC", "LiveSession", "cover.jpg")));
+        Assert.False(File.Exists(t2));
+        Assert.False(File.Exists(lrc2));
+    }
 }

@@ -65,6 +65,8 @@ public sealed class MainViewModel : ViewModelBase
     private bool _detectDuplicates = true;
     private bool _useMetadataCache = true;
     private bool _cleanEmptySourceFolders;
+    private bool _allowInPlaceMove;
+    private bool _fastDirectMove;
     private bool _useNoMetadataFolder;
     private string _noMetadataFolderName = "_Untagged";
     private bool _verboseLog;
@@ -284,6 +286,8 @@ public sealed class MainViewModel : ViewModelBase
     public bool DetectDuplicates         { get => _detectDuplicates;         set => SetField(ref _detectDuplicates, value); }
     public bool UseMetadataCache         { get => _useMetadataCache;         set => SetField(ref _useMetadataCache, value); }
     public bool CleanEmptySourceFolders  { get => _cleanEmptySourceFolders;  set => SetField(ref _cleanEmptySourceFolders, value); }
+    public bool AllowInPlaceMove         { get => _allowInPlaceMove;         set => SetField(ref _allowInPlaceMove, value); }
+    public bool FastDirectMove           { get => _fastDirectMove;           set => SetField(ref _fastDirectMove, value); }
     public bool UseNoMetadataFolder      { get => _useNoMetadataFolder;      set => SetField(ref _useNoMetadataFolder, value); }
     public string NoMetadataFolderName   { get => _noMetadataFolderName;     set => SetField(ref _noMetadataFolderName, value); }
     public bool VerboseLog               { get => _verboseLog;               set => SetField(ref _verboseLog, value); }
@@ -426,6 +430,8 @@ public sealed class MainViewModel : ViewModelBase
         DetectDuplicates         = DetectDuplicates,
         UseMetadataCache         = UseMetadataCache,
         CleanEmptySourceFolders  = CleanEmptySourceFolders,
+        AllowInPlaceMove         = AllowInPlaceMove,
+        FastDirectMove           = FastDirectMove,
         NoMetadataFolderName     = UseNoMetadataFolder ? NoMetadataFolderName.Trim() : string.Empty,
         VerboseLog               = VerboseLog,
     };
@@ -444,11 +450,16 @@ public sealed class MainViewModel : ViewModelBase
             && !Dialogs.Confirm(string.Join("\n", validation.Warnings) + "\n\nこのまま続行しますか？", "注意", warning: true))
             return;
 
-        if (settings.Mode == OperationMode.Move
-            && !Dialogs.Confirm(
-                $"MOVE モードで実行します。\n元のフォルダから曲が移動（削除）されます。\n\n入力: {settings.InputDirectory}\n保存先: {settings.OutputDirectory}\n\n実行しますか？",
+        if (settings.Mode == OperationMode.Move)
+        {
+            var fastNote = settings.FastDirectMove
+                ? "\n※「高速直接移動（検証・ディスク同期省略・自己責任）」が有効です。"
+                : "";
+            if (!Dialogs.Confirm(
+                $"MOVE モードで実行します。\n元の場所からファイルが直接移動されます。{fastNote}\n\n入力: {settings.InputDirectory}\n保存先: {settings.OutputDirectory}\n\n実行しますか？",
                 "MOVE モードの確認", warning: true))
-            return;
+                return;
+        }
 
         SavePreferences();
         IsRunning = true;
@@ -828,6 +839,8 @@ public sealed class MainViewModel : ViewModelBase
         _detectDuplicates         = p.DetectDuplicates;
         _useMetadataCache         = p.UseMetadataCache;
         _cleanEmptySourceFolders  = p.CleanEmptySourceFolders;
+        _allowInPlaceMove         = p.AllowInPlaceMove;
+        _fastDirectMove           = p.FastDirectMove;
         _useNoMetadataFolder      = p.UseNoMetadataFolder;
         _noMetadataFolderName     = string.IsNullOrWhiteSpace(p.NoMetadataFolderName) ? "_Untagged" : p.NoMetadataFolderName;
         _verboseLog               = p.VerboseLog;
@@ -858,6 +871,8 @@ public sealed class MainViewModel : ViewModelBase
         p.DetectDuplicates         = DetectDuplicates;
         p.UseMetadataCache         = UseMetadataCache;
         p.CleanEmptySourceFolders  = CleanEmptySourceFolders;
+        p.AllowInPlaceMove         = AllowInPlaceMove;
+        p.FastDirectMove           = FastDirectMove;
         p.UseNoMetadataFolder      = UseNoMetadataFolder;
         p.NoMetadataFolderName     = NoMetadataFolderName;
         p.VerboseLog               = VerboseLog;

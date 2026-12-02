@@ -34,6 +34,8 @@ public sealed class UserPreferences
     public bool DetectDuplicates          { get; set; } = true;
     public bool UseMetadataCache          { get; set; } = true;
     public bool CleanEmptySourceFolders   { get; set; }
+    public bool AllowInPlaceMove          { get; set; }
+    public bool FastDirectMove            { get; set; }
     public bool UseNoMetadataFolder       { get; set; }
     public string NoMetadataFolderName    { get; set; } = "_Untagged";
     public bool VerboseLog                { get; set; }
