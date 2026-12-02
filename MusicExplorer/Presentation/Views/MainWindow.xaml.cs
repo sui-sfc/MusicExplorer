@@ -174,6 +174,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        // 画面の読み込み（InitializeComponent）に失敗したウィンドウが終了時に閉じられる場合は、何もせずに閉じる
+        if (_vm is null)
+        {
+            base.OnClosing(e);
+            return;
+        }
         if (_vm.IsRunning && !Services.Dialogs.Confirm("処理中です。中断して終了しますか？\n（ここまでの操作は次回起動後も元に戻せます）", "終了の確認", warning: true))
         {
             e.Cancel = true;
