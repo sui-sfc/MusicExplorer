@@ -34,6 +34,36 @@ public sealed record LibraryTrack(
     public string Series => string.IsNullOrWhiteSpace(Asset.Metadata?.Grouping) ? "" : Asset.Metadata!.Grouping!;
 }
 
+/// <summary>ライブラリの「アルバムごと」表示の 1 枚分</summary>
+public sealed record LibraryAlbum(
+    string Key,
+    string Album,
+    string AlbumArtist,
+    string Folder,
+    IReadOnlyList<LibraryTrack> Tracks)
+{
+    /// <summary>ジャケット・代表として使う曲（ディスク・トラック番号が最初の曲）</summary>
+    public LibraryTrack Representative { get; } = Tracks
+        .OrderBy(t => t.CoverImagePath == null && t.Asset.Metadata?.HasEmbeddedArt != true ? 1 : 0)
+        .ThenBy(t => t.Asset.Metadata?.DiscNumber ?? 1)
+        .ThenBy(t => t.Asset.Metadata?.TrackNumber ?? 0)
+        .ThenBy(t => t.FileName, StringComparer.OrdinalIgnoreCase)
+        .First();
+
+    /// <summary>収録曲（ディスク・トラック番号順）</summary>
+    public IReadOnlyList<LibraryTrack> OrderedTracks { get; } = Tracks
+        .OrderBy(t => t.Asset.Metadata?.DiscNumber ?? 1)
+        .ThenBy(t => t.Asset.Metadata?.TrackNumber ?? 0)
+        .ThenBy(t => t.FileName, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    public AudioQualityTier BestQuality => Tracks.Min(t => t.QualityTier);
+    public int? Year => Tracks.Select(t => t.Year).Where(y => y is > 0).Min();
+    public long TotalBytes => Tracks.Sum(t => t.Asset.FileSize);
+    public double TotalSeconds => Tracks.Sum(t => t.Asset.Metadata?.DurationSeconds ?? 0);
+    public bool AnyExists => Tracks.Any(t => t.Exists);
+}
+
 public enum LibrarySort
 {
     ArtistAlbumTrack,
@@ -70,7 +100,7 @@ public sealed class LibraryCriteria
 /// 整理の記録（music_explorer.db）から楽曲ライブラリを構築する。
 /// 現在のフォルダ内にある外部ジャケット（cover.jpg / folder.jpg 等）や歌詞ファイル（.lrc / .txt）も自動認識する。
 /// </summary>
-public sealed class LibraryService
+public sealed partial class LibraryService
 {
     private readonly IAssetRepository _repository;
     private readonly INormalizer _normalizer;
@@ -262,6 +292,60 @@ public sealed class LibraryService
         if (candidate.Asset.HasCoreTags != existing.Asset.HasCoreTags) return candidate.Asset.HasCoreTags;
         return (candidate.Asset.ProcessedAt ?? DateTime.MinValue) > (existing.Asset.ProcessedAt ?? DateTime.MinValue);
     }
+
+    /// <summary>
+    /// 曲をアルバムにまとめる（並び順は渡した曲の順で、各アルバムの最初の曲の位置）。
+    /// アルバムタグがあれば「アルバム名 + アルバムのフォルダ」、なければフォルダでまとめる。
+    /// アルバムアーティストでは分けないので、アルバムアーティストのないコンピレーションも 1 枚になる。
+    /// 「Disc 1」「CD2」のようなディスクごとのフォルダは親フォルダを 1 枚のアルバムとして扱う。
+    /// </summary>
+    public static IReadOnlyList<LibraryAlbum> GroupByAlbum(IEnumerable<LibraryTrack> tracks)
+    {
+        var order = new List<string>();
+        var groups = new Dictionary<string, List<LibraryTrack>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in tracks)
+        {
+            var folder = AlbumFolderOf(t.CurrentPath);
+            var hasAlbum = !string.IsNullOrWhiteSpace(t.Album) && t.Album != "Unknown";
+            var key = hasAlbum ? $"{t.Album.Trim()}\u0001{folder}" : $"\u0001{folder}";
+            if (!groups.TryGetValue(key, out var list))
+            {
+                list = [];
+                groups[key] = list;
+                order.Add(key);
+            }
+            list.Add(t);
+        }
+
+        return order.Select(key =>
+        {
+            var list = groups[key];
+            var albumName = list.Select(t => t.Album).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a) && a != "Unknown");
+            var folder = AlbumFolderOf(list[0].CurrentPath);
+            var artists = list.Select(t => t.AlbumArtist).Where(a => !string.IsNullOrWhiteSpace(a) && a != "Unknown")
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var albumArtist = artists.Count switch
+            {
+                0 => "Unknown",
+                1 => artists[0],
+                _ => "Various Artists",
+            };
+            return new LibraryAlbum(key, albumName ?? Path.GetFileName(folder.TrimEnd('\\', '/')), albumArtist, folder, list);
+        }).ToList();
+    }
+
+    /// <summary>曲のアルバムフォルダ（「Disc 1」「CD2」などのディスク別フォルダなら親フォルダ）</summary>
+    internal static string AlbumFolderOf(string trackPath)
+    {
+        var dir = Path.GetDirectoryName(trackPath) ?? "";
+        var name = Path.GetFileName(dir.TrimEnd('\\', '/'));
+        if (DiscFolderPattern().IsMatch(name))
+            return Path.GetDirectoryName(dir.TrimEnd('\\', '/')) ?? dir;
+        return dir;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(disc|disk|cd|dvd)[\s._-]*\d{1,2}([\s._-].*)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex DiscFolderPattern();
 
     public static IReadOnlyList<LibraryTrack> Filter(IEnumerable<LibraryTrack> tracks, LibraryCriteria c)
     {

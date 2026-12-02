@@ -47,6 +47,8 @@ public sealed class UserPreferences
     public bool WindowMaximized { get; set; }
     public int SelectedTab     { get; set; }
     public double LibraryPreviewWidth { get; set; } = 360;
+    /// <summary>ライブラリをアルバムごとに表示する（数千曲でも見やすいように既定でオン）</summary>
+    public bool LibraryAlbumView { get; set; } = true;
 
     /// <summary>手動登録したオーディオプレイヤーのストレージ（内蔵・microSD 等）</summary>
     public List<Domain.Entities.RegisteredDeviceStorage> CustomDeviceStorages { get; set; } = [];

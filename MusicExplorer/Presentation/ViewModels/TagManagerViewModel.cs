@@ -377,10 +377,42 @@ public sealed class TagManagerViewModel : ViewModelBase
     public ICommand SelectAllLyricsCommand { get; }
     public ICommand ClearLyricsCommand { get; }
 
-    public async Task EnsureLoadedAsync()
+    /// <summary>ライブラリでタグを書き換えたので、次に開いたときに読み直す</summary>
+    public void MarkDirty() => _loaded = false;
+
+    /// <summary>ライブラリで選んだ曲のアルバムを選んだ状態にする（「タグ整備で開く」）</summary>
+    public async Task FocusTracksAsync(IReadOnlyList<LibraryTrack> tracks)
     {
-        if (!_loaded && !IsBusy)
-            await ReloadAsync();
+        if (tracks.Count == 0) return;
+        await EnsureLoadedAsync();
+        var dirs = tracks.Select(t => Path.GetDirectoryName(t.CurrentPath) ?? "").ToHashSet(PathUtil.Comparer);
+        var match = Albums.FirstOrDefault(a => dirs.Contains(a.AlbumDirectory));
+        if (match != null)
+        {
+            SelectedAlbum = match;
+            StatusText = $"ライブラリから開きました: {match.AlbumName}";
+        }
+        else
+        {
+            StatusText = "選んだ曲のアルバムが見つかりませんでした（ライブラリを再読込・再診断してください）";
+        }
+    }
+
+    private Task? _initialLoad;
+
+    /// <summary>まだ読み込んでいなければ読み込む（読み込み中なら、その完了を待つ）</summary>
+    public Task EnsureLoadedAsync()
+    {
+        if (_initialLoad is { IsCompleted: false }) return _initialLoad;
+        if (_loaded || IsBusy) return Task.CompletedTask;
+        _initialLoad = LoadOnceAsync();
+        return _initialLoad;
+
+        async Task LoadOnceAsync()
+        {
+            try { await ReloadAsync(); }
+            finally { _initialLoad = null; }
+        }
     }
 
     public async Task ReloadAsync()

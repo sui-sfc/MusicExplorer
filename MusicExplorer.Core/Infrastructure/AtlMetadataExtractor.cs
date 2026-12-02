@@ -34,7 +34,7 @@ public interface IMetadataExtractor
 public sealed class AtlMetadataExtractor : IMetadataExtractor
 {
     /// <summary>1 ファイルの読み取りにかけてよい時間。壊れたファイルなどでライブラリが戻ってこないときに全体が止まらないようにする</summary>
-    public static readonly TimeSpan DefaultFileTimeout = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan DefaultFileTimeout = TimeSpan.FromSeconds(5);
 
     private readonly Func<string, MetadataExtractionResult> _extractOne;
     private readonly TimeSpan _fileTimeout;
@@ -65,14 +65,30 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
 
         // 既定の分割（まとめて割り当て）だと、1 ファイルで止まったスレッドに割り当て済みの残りも道連れで止まるので、1 件ずつ配る
         var partitioner = Partitioner.Create(filePaths, EnumerablePartitionerOptions.NoBuffering);
-        await Task.Run(() =>
+        var timedOut = new ConcurrentBag<string>();
+        try
         {
-            Parallel.ForEach(partitioner, options, path =>
+            await Task.Run(() =>
             {
-                results[path] = ExtractWithTimeout(path, cancellationToken);
-                progress?.Report(Interlocked.Increment(ref done));
-            });
-        }, cancellationToken).ConfigureAwait(false);
+                Parallel.ForEach(partitioner, options, path =>
+                {
+                    var r = ExtractWithTimeout(path, cancellationToken, out bool expired);
+                    if (expired) timedOut.Add(path); // 混み合って遅れただけかもしれないので、あとでもう一度だけ試す
+                    else results[path] = r;
+                    progress?.Report(Interlocked.Increment(ref done));
+                });
+
+                // 時間切れになったものを、ほかの読み取りが終わって空いた状態でもう一度だけ試す
+                Parallel.ForEach(Partitioner.Create(timedOut.ToList(), EnumerablePartitionerOptions.NoBuffering), options, path =>
+                {
+                    results[path] = ExtractWithTimeout(path, cancellationToken, out _);
+                });
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // 中断されても、それまでに読めた分は返す（呼び出し側でキャッシュに保存し、次回は続きから読める）
+        }
 
         return new Dictionary<string, MetadataExtractionResult>(results, PathUtil.Comparer);
     }
@@ -81,8 +97,9 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
     /// 時間内に終わらなければあきらめてエラーとして次へ進む。
     /// 止まった読み取りは中断できないため裏で走り続けるが、結果は使わない。
     /// </summary>
-    private MetadataExtractionResult ExtractWithTimeout(string path, CancellationToken cancellationToken)
+    private MetadataExtractionResult ExtractWithTimeout(string path, CancellationToken cancellationToken, out bool expired)
     {
+        expired = false;
         var task = Task.Factory.StartNew(() => _extractOne(path), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default); // 止まっても共有のスレッドプールを占有しないよう専用スレッドで読む
         try
@@ -94,6 +111,7 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
             return new MetadataExtractionResult(null, ex.InnerException?.Message ?? ex.Message);
         }
         _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // 後から失敗しても未観測の例外にしない
+        expired = true;
         return new MetadataExtractionResult(null,
             $"{_fileTimeout.TotalSeconds:0} 秒たっても読み取りが終わらないため飛ばしました（ファイルが壊れているか、読み込みが非常に遅い可能性があります）");
     }
