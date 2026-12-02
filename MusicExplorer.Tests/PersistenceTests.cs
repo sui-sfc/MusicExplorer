@@ -81,6 +81,79 @@ public sealed class PersistenceTests
     }
 
     [Fact]
+    public async Task SqliteAssetRepository_PreparedSaveAndChunkedLoad_HandlesOver1200RowsWithMixedNulls()
+    {
+        using var tmp = new TempDir();
+        using var repo = new SqliteAssetRepository(tmp.Combine("music.db"));
+
+        // 準備済みステートメントを使い回すので、行ごとに NULL / 整数 / 実数 / 文字列が入れ替わっても正しく保存できること
+        var all = Enumerable.Range(0, 1250).Select(i => new TrackAsset
+        {
+            SourcePath = $"/music/Artist_{i / 50}/{i:D4}.flac",
+            FileSize = 1000 + i,
+            FileCreatedAt = new DateTime(2024, 1, 1),
+            FileModifiedAt = new DateTime(2024, 1, 2),
+            FullHash = i % 3 == 0 ? null : $"HASH{i}",
+            MetadataExtracted = true,
+            Status = AssetStatus.Processed,
+            Metadata = i % 4 == 0 ? null : new AudioMetadata
+            {
+                Title = $"Track {i}",
+                Album = i % 2 == 0 ? $"Album {i / 10}" : null,
+                Year = i % 5 == 0 ? null : 1950 + i % 70,
+                SampleRate = 44100,
+                DurationSeconds = 180.5 + i,
+                IsLossless = i % 7 == 0 ? null : true,
+            },
+        }).ToList();
+
+        await repo.SaveAllAsync(all);
+
+        // 500 件のバッチを跨ぐ 625 件 + 存在しないパス 1 件を検索
+        var queryPaths = all.Where((_, idx) => idx % 2 == 0).Select(a => a.SourcePath).Append("/music/missing.flac").ToList();
+        var loaded = await repo.LoadByPathsAsync(queryPaths);
+
+        Assert.Equal(625, loaded.Count);
+        Assert.Null(loaded["/music/Artist_0/0000.flac"].Metadata);
+        var t2 = loaded["/music/Artist_0/0002.flac"];
+        Assert.Equal(1002, t2.FileSize);
+        Assert.Equal("HASH2", t2.FullHash);
+        Assert.Equal("Track 2", t2.Metadata!.Title);
+        Assert.Equal("Album 0", t2.Metadata.Album);
+        Assert.Equal(182.5, t2.Metadata.DurationSeconds);
+        Assert.Null(loaded["/music/Artist_24/1248.flac"].Metadata); // 1248 は 4 の倍数なのでメタデータなし
+        var t1246 = loaded["/music/Artist_24/1246.flac"];
+        Assert.Equal(1246 % 70 + 1950, t1246.Metadata!.Year);
+        Assert.Null(loaded["/music/Artist_0/0010.flac"].Metadata!.Year); // 5 の倍数は年なし
+        Assert.Null(loaded["/music/Artist_0/0014.flac"].Metadata!.IsLossless);
+
+        // 上書き保存: 値は更新され、ハッシュは新しい値が NULL でも保持される
+        all[2].FileSize = 9999;
+        all[2].FullHash = null;
+        await repo.SaveAllAsync([all[2]]);
+        var again = await repo.LoadByPathsAsync([all[2].SourcePath]);
+        Assert.Equal(9999, again[all[2].SourcePath].FileSize);
+        Assert.Equal("HASH2", again[all[2].SourcePath].FullHash);
+
+        var everything = await repo.LoadAllAsync();
+        Assert.Equal(1250, everything.Count);
+    }
+
+    [Fact]
+    public async Task SqliteAssetRepository_LoadByPaths_IgnoresCaseOnCaseInsensitiveFileSystems()
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return; // Linux ではパスの大文字小文字を区別する
+
+        using var tmp = new TempDir();
+        using var repo = new SqliteAssetRepository(tmp.Combine("music.db"));
+        await repo.SaveAllAsync([new TrackAsset { SourcePath = @"C:\Music\Album\01.flac", FileSize = 1, Status = AssetStatus.Processed }]);
+
+        var loaded = await repo.LoadByPathsAsync([@"c:\music\ALBUM\01.FLAC"]);
+        Assert.Single(loaded);
+        Assert.True(loaded.ContainsKey(@"c:\music\album\01.flac"));
+    }
+
+    [Fact]
     public void UserPreferences_SavesLoadsAndRecoversFromCorruption()
     {
         using var tmp = new TempDir();

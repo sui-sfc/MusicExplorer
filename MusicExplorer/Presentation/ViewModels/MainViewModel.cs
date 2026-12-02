@@ -187,7 +187,7 @@ public sealed class MainViewModel : ViewModelBase
         OpenFileCommand             = new RelayCommand(OpenAssetFile);
         ShowInExplorerCommand       = new RelayCommand(ShowAssetInExplorer);
         ShowOutputInExplorerCommand = new RelayCommand(ShowAssetOutputInExplorer);
-        KeepDuplicateCommand        = new RelayCommand(KeepDuplicate);
+        KeepDuplicateCommand        = new RelayCommand(KeepDuplicate, p => !IsRunning && p is DuplicateFileViewModel { CanSetKept: true });
         RecycleDuplicateCommand     = new RelayCommand(RecycleDuplicate);
         RecycleAllDuplicatesCommand = new RelayCommand(RecycleAllDuplicates, () => DuplicateGroups.Any(g => g.Files.Any(f => f.CanRecycle)));
         OpenPlayerAndScanCommand    = new AsyncRelayCommand(async () =>
@@ -773,7 +773,7 @@ public sealed class MainViewModel : ViewModelBase
 
     private void KeepDuplicate(object? param)
     {
-        if (param is DuplicateFileViewModel file)
+        if (param is DuplicateFileViewModel { CanSetKept: true } file)
         {
             file.Group.SetKept(file);
             OnPropertyChanged(nameof(DuplicateSummary));
