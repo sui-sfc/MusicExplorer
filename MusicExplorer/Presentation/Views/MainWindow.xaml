@@ -149,6 +149,123 @@
                       Command="{Binding PlacementTarget.Tag.CopyActionTargetPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
         </ContextMenu>
 
+        <!-- タグテーブルの各セル用右クリックメニュー（候補採用／既存値に戻す） -->
+        <ContextMenu x:Key="TagCellContextMenu" x:Shared="False">
+            <MenuItem Header="このセルに取得候補を採用"
+                      Command="{Binding PlacementTarget.DataContext.AcceptFetchedCandidateCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+            <MenuItem Header="このセルの変更を既存値に戻す"
+                      Command="{Binding PlacementTarget.DataContext.RevertCellCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+        </ContextMenu>
+
+        <!-- Mp3tag 風タグテーブルのセル表示テンプレート（既存・未登録・新規取得・上書き・既存保持・手動編集を色分け） -->
+        <DataTemplate x:Key="TagCellTemplate" DataType="{x:Type vm:TagCellViewModel}">
+            <Border MinHeight="28" Padding="6,3" BorderThickness="3,0,0,0"
+                    ToolTip="{Binding ToolTipText}"
+                    ContextMenu="{StaticResource TagCellContextMenu}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding State}" Value="FetchedNew">
+                                <Setter Property="Background" Value="{DynamicResource TagFetchedNewBgBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource TagFetchedNewAccentBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding State}" Value="FetchedOverwrite">
+                                <Setter Property="Background" Value="{DynamicResource TagFetchedOverwriteBgBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource TagFetchedOverwriteAccentBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding State}" Value="FetchedKeptExisting">
+                                <Setter Property="Background" Value="{DynamicResource TagFetchedKeptBgBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource TagFetchedKeptAccentBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding State}" Value="Edited">
+                                <Setter Property="Background" Value="{DynamicResource TagEditedBgBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource TagEditedAccentBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" LastChildFill="True">
+                        <Border DockPanel.Dock="Right" CornerRadius="3" Padding="4,0" Margin="4,0,0,0" VerticalAlignment="Center"
+                                Visibility="{Binding HasMiniTag, Converter={StaticResource BoolToVis}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource TagFetchedNewAccentBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding State}" Value="FetchedOverwrite">
+                                            <Setter Property="Background" Value="{DynamicResource TagFetchedOverwriteAccentBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="FetchedKeptExisting">
+                                            <Setter Property="Background" Value="{DynamicResource TagFetchedKeptAccentBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Edited">
+                                            <Setter Property="Background" Value="{DynamicResource TagEditedAccentBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding MiniTagText}" Foreground="White" FontSize="9.5" FontWeight="SemiBold"/>
+                        </Border>
+                        <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+                                    <Setter Property="FontWeight" Value="Normal"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding State}" Value="Empty">
+                                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                            <Setter Property="Opacity" Value="0.55"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="FetchedNew">
+                                            <Setter Property="Foreground" Value="{DynamicResource TagFetchedNewFgBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="FetchedOverwrite">
+                                            <Setter Property="Foreground" Value="{DynamicResource TagFetchedOverwriteFgBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="FetchedKeptExisting">
+                                            <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Edited">
+                                            <Setter Property="Foreground" Value="{DynamicResource TagEditedFgBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" Text="{Binding SubText}" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                               Visibility="{Binding HasSubText, Converter={StaticResource BoolToVis}}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding State}" Value="FetchedKeptExisting">
+                                        <Setter Property="Foreground" Value="{DynamicResource TagFetchedKeptFgBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- タグテーブルのインライン編集テンプレート -->
+        <DataTemplate x:Key="TagCellEditTemplate" DataType="{x:Type vm:TagCellViewModel}">
+            <TextBox Text="{Binding EditableValue, UpdateSourceTrigger=PropertyChanged}"
+                     Padding="5,3" Margin="1" BorderThickness="1"
+                     VerticalContentAlignment="Center"/>
+        </DataTemplate>
+
         <!-- KPI タイル -->
         <Style x:Key="Tile" TargetType="Border">
             <Setter Property="Margin" Value="4"/>
@@ -747,8 +864,8 @@
                                                                    Command="{Binding SaveTagsCommand}"
                                                                    ToolTip="変更した項目だけを書き込みます。書き換え前のタグは保存され、元に戻せます (Ctrl+S)"/>
                                                         <Button Content="元の値に戻す" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding RevertTagEditsCommand}"/>
-                                                        <Button Content="タグ整備で開く" Style="{StaticResource SmallButton}" Margin="0" Command="{Binding OpenActionTargetInTagManagerCommand}"
-                                                                ToolTip="対象アルバムを選んだ状態で「タグ整備・歌詞」タブを開きます（作曲・編曲・作詞のオンライン取得など）"/>
+                                                        <Button Content="テーブルで詳細編集・取得" Style="{StaticResource SmallButton}" Margin="0" Command="{Binding OpenActionTargetInTagManagerCommand}"
+                                                                ToolTip="対象アルバムの全曲をテーブル表示で開き、既存タグとオンライン取得タグを色分け比較しながら一括編集できます"/>
                                                     </WrapPanel>
                                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                                                         <ItemsControl ItemsSource="{Binding EditFields}">
@@ -1521,20 +1638,20 @@
                         </Border>
 
                         <TabControl Padding="6">
-                            <!-- 1) クレジット取得 -->
-                            <TabItem Header="作曲・編曲・作詞取得 (MusicBrainz / VocaDB / 貼付)">
+                            <!-- 1) タグテーブル編集 & クレジット取得 (Mp3tag 風) -->
+                            <TabItem Header="タグ一覧・編集 &amp; クレジット取得 (テーブル比較)">
                                 <DockPanel IsEnabled="{Binding IsIdle}">
                                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
                                         <StackPanel>
                                             <WrapPanel Margin="0,0,0,4">
                                                 <TextBlock Text="対象アルバム:" Style="{StaticResource FieldLabel}" FontWeight="SemiBold"/>
-                                                <ComboBox Width="340" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}" Margin="0,0,10,2"
+                                                <ComboBox Width="330" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}" Margin="0,0,10,2"
                                                           IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="DisplayName"
-                                                          ToolTip="アルバム名を入力すると候補にジャンプします。ライブラリのアルバムを右クリック →「タグ整備で開く」でも選べます"/>
+                                                          ToolTip="アルバムを選ぶと下のテーブルに全曲の既存タグが一覧表示されます。ライブラリのアルバムを右クリック →「タグ整備で開く」でも開けます"/>
                                                 <TextBlock Text="検索アルバム名:" Style="{StaticResource FieldLabel}"/>
-                                                <TextBox Width="200" Text="{Binding SearchAlbum, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
+                                                <TextBox Width="190" Text="{Binding SearchAlbum, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
                                                 <TextBlock Text="アーティスト:" Style="{StaticResource FieldLabel}"/>
-                                                <TextBox Width="150" Text="{Binding SearchArtist, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
+                                                <TextBox Width="140" Text="{Binding SearchArtist, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
                                                 <TextBlock Text="品番:" Style="{StaticResource FieldLabel}"/>
                                                 <TextBox Width="110" Text="{Binding SearchCatalog, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,2"
                                                          ToolTip="例: LACM-14000 / SQEX-10500 / SVWC-70000"/>
@@ -1542,13 +1659,16 @@
                                             <WrapPanel Margin="0,2,0,4">
                                                 <ui:Button Content="MusicBrainz 検索（日本語優先）" Appearance="Primary" Icon="{ui:SymbolIcon Search24}"
                                                            Padding="10,4" Margin="0,0,6,2" Command="{Binding SearchMusicBrainzCommand}"
-                                                           ToolTip="MusicBrainz から作曲・編曲・作詞・指揮・品番・レーベルを日本語優先で一括取得します（無料・キー不要）"/>
+                                                           ToolTip="MusicBrainz から作曲・編曲・作詞・指揮・品番・レーベルを日本語優先で一括取得し、既存タグと同じテーブルに色分け表示します"/>
                                                 <ui:Button Content="VocaDB 検索" Icon="{ui:SymbolIcon Globe24}" Padding="10,4" Margin="0,0,10,2"
                                                            Command="{Binding SearchVocaDbCommand}"
                                                            ToolTip="ボカロP・音ゲー・同人・アニソン向け公式 API からクレジットを検索します"/>
                                                 <TextBlock Text="取得候補:" Style="{StaticResource FieldLabel}"/>
-                                                <ComboBox Width="420" ItemsSource="{Binding ReleaseCandidates}" SelectedItem="{Binding SelectedCandidate}"
-                                                          DisplayMemberPath="DisplaySummary" Margin="0,0,0,2"/>
+                                                <ComboBox Width="380" ItemsSource="{Binding ReleaseCandidates}" SelectedItem="{Binding SelectedCandidate}"
+                                                          DisplayMemberPath="DisplaySummary" Margin="0,0,6,2"/>
+                                                <Button Content="取得・編集をクリア" Style="{StaticResource SmallButton}" Margin="0,0,0,2"
+                                                        Command="{Binding ClearFetchedCreditsCommand}"
+                                                        ToolTip="オンライン取得結果と未保存の手動編集をクリアし、ファイルの既存タグ表示に戻します"/>
                                             </WrapPanel>
                                             <Expander Header="VGMdb Notes / 公式サイト・Wikipedia のクレジットテキストから貼り付け解析（マイナー盤・同人盤向け）" Margin="0,2,0,4">
                                                 <DockPanel Margin="0,4,0,0">
@@ -1561,26 +1681,314 @@
                                                 </DockPanel>
                                             </Expander>
                                             <WrapPanel>
-                                                <CheckBox Content="空欄のみ補完（既存タグを保持）" IsChecked="{Binding OnlyFillEmpty}"/>
-                                                <CheckBox Content="曲名・アーティストも反映" IsChecked="{Binding IncludeTitleAndArtist}"/>
-                                                <CheckBox Content="AlbumArtist も反映" IsChecked="{Binding IncludeAlbumArtist}"/>
+                                                <CheckBox Content="空欄のみ補完（既存タグを保持）" IsChecked="{Binding OnlyFillEmpty}"
+                                                          ToolTip="ON: すでにタグがあるセルは水色で「既存保持＋取得候補」を表示します。OFF: 既存タグも取得値で上書き予定（アンバー）にします"/>
+                                                <CheckBox Content="曲名・アーティストも取得反映" IsChecked="{Binding IncludeTitleAndArtist}"/>
+                                                <CheckBox Content="AlbumArtist も取得反映" IsChecked="{Binding IncludeAlbumArtist}"/>
                                                 <CheckBox Content="外部ジャケットが無い場合 cover.jpg を保存" IsChecked="{Binding DownloadCoverArt}"/>
-                                                <ui:Button Content="チェックした曲へクレジットを書き込み" Appearance="Primary" Icon="{ui:SymbolIcon Save24}"
-                                                           Padding="12,4" Margin="10,0,0,0" Command="{Binding ApplyCreditsCommand}"/>
+                                                <Button Content="変更ありのみ選択" Style="{StaticResource SmallButton}" Margin="4,0,0,2" Command="{Binding SelectChangedCreditsCommand}"/>
+                                                <Button Content="全選択" Style="{StaticResource SmallButton}" Margin="4,0,0,2" Command="{Binding SelectAllCreditsCommand}"/>
+                                                <Button Content="解除" Style="{StaticResource SmallButton}" Margin="4,0,8,2" Command="{Binding ClearCreditSelectionCommand}"/>
+                                                <ui:Button Content="{Binding ApplyCreditsButtonText}" Appearance="Primary" Icon="{ui:SymbolIcon Save24}"
+                                                           Padding="12,4" Margin="0,0,0,2" Command="{Binding ApplyCreditsCommand}"/>
                                             </WrapPanel>
                                         </StackPanel>
                                     </Border>
 
+                                    <!-- 凡例（既存タグ vs 取得タグの色分けガイド）＋サマリーバー -->
+                                    <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                            BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,6">
+                                        <DockPanel LastChildFill="True">
+                                            <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                                <Border BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,6,0" Background="Transparent">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Border Width="8" Height="8" CornerRadius="2" Background="{DynamicResource HeadingBrush}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="既存タグ" FontSize="11" Foreground="{DynamicResource HeadingBrush}"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,6,0">
+                                                    <TextBlock Text="— 未登録" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                                                </Border>
+                                                <Border Background="{DynamicResource TagFetchedNewBgBrush}" BorderBrush="{DynamicResource TagFetchedNewAccentBrush}" BorderThickness="2,0,0,0" CornerRadius="3" Padding="6,2" Margin="0,0,6,0">
+                                                    <TextBlock Text="+取得 新規取得（空欄補完）" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TagFetchedNewFgBrush}"/>
+                                                </Border>
+                                                <Border Background="{DynamicResource TagFetchedOverwriteBgBrush}" BorderBrush="{DynamicResource TagFetchedOverwriteAccentBrush}" BorderThickness="2,0,0,0" CornerRadius="3" Padding="6,2" Margin="0,0,6,0">
+                                                    <TextBlock Text="上書 取得値で上書き" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TagFetchedOverwriteFgBrush}"/>
+                                                </Border>
+                                                <Border Background="{DynamicResource TagFetchedKeptBgBrush}" BorderBrush="{DynamicResource TagFetchedKeptAccentBrush}" BorderThickness="2,0,0,0" CornerRadius="3" Padding="6,2" Margin="0,0,6,0">
+                                                    <TextBlock Text="候補 既存保持（別候補あり）" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TagFetchedKeptFgBrush}"/>
+                                                </Border>
+                                                <Border Background="{DynamicResource TagEditedBgBrush}" BorderBrush="{DynamicResource TagEditedAccentBrush}" BorderThickness="2,0,0,0" CornerRadius="3" Padding="6,2" Margin="0,0,10,0">
+                                                    <TextBlock Text="編集 手動編集" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TagEditedFgBrush}"/>
+                                                </Border>
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding TableSummaryText}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding FetchedSourceSummary}"/>
+                                        </DockPanel>
+                                    </Border>
+
+                                    <!-- Mp3tag 風フルタグテーブル（左 4 列固定・縦横グリッド・セル色分け・ダブルクリック直接編集・右クリック候補採用） -->
                                     <DataGrid ItemsSource="{Binding CreditPreviews}" AutoGenerateColumns="False"
-                                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
-                                              BorderBrush="{DynamicResource BorderBrush}" CanUserAddRows="False">
+                                              FrozenColumnCount="4"
+                                              HeadersVisibility="Column" GridLinesVisibility="All"
+                                              HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
+                                              VerticalGridLinesBrush="{DynamicResource GridLineBrush}"
+                                              BorderBrush="{DynamicResource BorderBrush}"
+                                              CanUserAddRows="False" CanUserDeleteRows="False"
+                                              SelectionUnit="CellOrRowHeader"
+                                              EnableRowVirtualization="True" EnableColumnVirtualization="False">
+                                        <DataGrid.CellStyle>
+                                            <Style TargetType="DataGridCell">
+                                                <Setter Property="Padding" Value="0"/>
+                                                <Setter Property="BorderThickness" Value="0"/>
+                                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource CardSelectedBgBrush}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DataGrid.CellStyle>
                                         <DataGrid.Columns>
-                                            <DataGridCheckBoxColumn Header="対象" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="44"/>
-                                            <DataGridTextColumn Header="No." Binding="{Binding TrackNo}" IsReadOnly="True" Width="56"/>
-                                            <DataGridTextColumn Header="曲名" Binding="{Binding LocalTitle}" IsReadOnly="True" Width="200"/>
-                                            <DataGridTextColumn Header="現在のクレジット" Binding="{Binding CurrentCredits}" IsReadOnly="True" Width="210"/>
-                                            <DataGridTextColumn Header="取得した作曲・編曲・作詞" Binding="{Binding ProposedCredits}" IsReadOnly="True" Width="240"/>
-                                            <DataGridTextColumn Header="書き込み内容（プレビュー）" Binding="{Binding ChangesSummary}" IsReadOnly="True" Width="*"/>
+                                            <DataGridCheckBoxColumn Header="対象" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="42">
+                                                <DataGridCheckBoxColumn.ElementStyle>
+                                                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                                        <Setter Property="Margin" Value="0"/>
+                                                    </Style>
+                                                </DataGridCheckBoxColumn.ElementStyle>
+                                            </DataGridCheckBoxColumn>
+                                            <DataGridTemplateColumn Header="状態" Width="74" SortMemberPath="RowStatusText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="4" Padding="5,2" Margin="4,3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                ToolTip="{Binding ChangesSummary}">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="{DynamicResource BarTrackBrush}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding RowStatusKind}" Value="FetchedNew">
+                                                                            <Setter Property="Background" Value="{DynamicResource TagFetchedNewAccentBrush}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding RowStatusKind}" Value="FetchedOverwrite">
+                                                                            <Setter Property="Background" Value="{DynamicResource TagFetchedOverwriteAccentBrush}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding RowStatusKind}" Value="FetchedKeptExisting">
+                                                                            <Setter Property="Background" Value="{DynamicResource TagFetchedKeptAccentBrush}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding RowStatusKind}" Value="Edited">
+                                                                            <Setter Property="Background" Value="{DynamicResource TagEditedAccentBrush}"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding RowStatusText}" FontSize="10.5" FontWeight="SemiBold">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding RowStatusKind}" Value="FetchedNew">
+                                                                                <Setter Property="Foreground" Value="White"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding RowStatusKind}" Value="FetchedOverwrite">
+                                                                                <Setter Property="Foreground" Value="White"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding RowStatusKind}" Value="FetchedKeptExisting">
+                                                                                <Setter Property="Foreground" Value="White"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding RowStatusKind}" Value="Edited">
+                                                                                <Setter Property="Foreground" Value="White"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTextColumn Header="No." Binding="{Binding TrackNo}" IsReadOnly="True" Width="52">
+                                                <DataGridTextColumn.ElementStyle>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                                        <Setter Property="HorizontalAlignment" Value="Center"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                        <Setter Property="Padding" Value="4,0"/>
+                                                    </Style>
+                                                </DataGridTextColumn.ElementStyle>
+                                            </DataGridTextColumn>
+                                            <!-- ここまで左固定 (FrozenColumnCount=4) -->
+                                            <DataGridTemplateColumn Header="曲名" Width="195" SortMemberPath="TitleCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding TitleCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding TitleCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="アーティスト" Width="155" SortMemberPath="ArtistCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ArtistCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ArtistCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="作曲" Width="145" SortMemberPath="ComposerCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ComposerCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ComposerCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="編曲" Width="145" SortMemberPath="ArrangerCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ArrangerCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ArrangerCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="作詞" Width="145" SortMemberPath="LyricistCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding LyricistCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding LyricistCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="アルバムアーティスト" Width="155" SortMemberPath="AlbumArtistCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding AlbumArtistCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding AlbumArtistCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="アルバム" Width="170" SortMemberPath="AlbumCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding AlbumCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding AlbumCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="年" Width="68" SortMemberPath="YearCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding YearCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding YearCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="ジャンル" Width="115" SortMemberPath="GenreCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding GenreCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding GenreCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="指揮" Width="120" SortMemberPath="ConductorCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ConductorCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding ConductorCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="レーベル" Width="130" SortMemberPath="LabelCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding LabelCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding LabelCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="品番" Width="115" SortMemberPath="CatalogNumberCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding CatalogNumberCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding CatalogNumberCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="作品/グループ" Width="140" SortMemberPath="GroupingCell.DisplayText">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding GroupingCell}" ContentTemplate="{StaticResource TagCellTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                                <DataGridTemplateColumn.CellEditingTemplate>
+                                                    <DataTemplate>
+                                                        <ContentControl Content="{Binding GroupingCell}" ContentTemplate="{StaticResource TagCellEditTemplate}" Focusable="False"/>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellEditingTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTextColumn Header="ファイル名" Binding="{Binding FileName}" IsReadOnly="True" Width="210">
+                                                <DataGridTextColumn.ElementStyle>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                        <Setter Property="Padding" Value="6,0"/>
+                                                        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                                    </Style>
+                                                </DataGridTextColumn.ElementStyle>
+                                            </DataGridTextColumn>
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </DockPanel>

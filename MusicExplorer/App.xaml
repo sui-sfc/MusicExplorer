@@ -36,6 +36,19 @@
             <SolidColorBrush x:Key="InfoBannerBorderBrush" Color="#BFDBFE"/>
             <SolidColorBrush x:Key="CardHoverBrush"        Color="#F1F5F9"/>
             <SolidColorBrush x:Key="CardSelectedBgBrush"   Color="#EFF6FF"/>
+            <!-- タグテーブル用セマンティックカラー（ライト／ダーク切替対応） -->
+            <SolidColorBrush x:Key="TagFetchedNewBgBrush"        Color="#DCFCE7"/>
+            <SolidColorBrush x:Key="TagFetchedNewFgBrush"        Color="#065F46"/>
+            <SolidColorBrush x:Key="TagFetchedNewAccentBrush"    Color="#10B981"/>
+            <SolidColorBrush x:Key="TagFetchedOverwriteBgBrush"  Color="#FEF3C7"/>
+            <SolidColorBrush x:Key="TagFetchedOverwriteFgBrush"  Color="#92400E"/>
+            <SolidColorBrush x:Key="TagFetchedOverwriteAccentBrush" Color="#F59E0B"/>
+            <SolidColorBrush x:Key="TagFetchedKeptBgBrush"       Color="#E0F2FE"/>
+            <SolidColorBrush x:Key="TagFetchedKeptFgBrush"       Color="#075985"/>
+            <SolidColorBrush x:Key="TagFetchedKeptAccentBrush"   Color="#0EA5E9"/>
+            <SolidColorBrush x:Key="TagEditedBgBrush"            Color="#EDE9FE"/>
+            <SolidColorBrush x:Key="TagEditedFgBrush"            Color="#5B21B6"/>
+            <SolidColorBrush x:Key="TagEditedAccentBrush"        Color="#8B5CF6"/>
 
             <Style x:Key="SectionHeader" TargetType="TextBlock">
                 <Setter Property="FontWeight" Value="SemiBold"/>

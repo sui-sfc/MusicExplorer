@@ -405,6 +405,64 @@ public class BugFixRegressionTests
         Assert.Null(CompositeDeviceProvider.TryExtractDriveLetter(@"\Internal Storage"));
     }
 
+    [Fact]
+    public void TagCellEvaluator_ClassifiesExistingFetchedOverwriteKeptAndManualEditStates()
+    {
+        // 1. 未登録（空）
+        var empty = TagCellEvaluator.Evaluate(null, null, null, hasManualEdit: false, onlyFillEmpty: true);
+        Assert.Equal(TagCellState.Empty, empty.State);
+        Assert.False(empty.WillWrite);
+
+        // 2. 既存タグのみ
+        var existing = TagCellEvaluator.Evaluate("神前暁", null, null, hasManualEdit: false, onlyFillEmpty: true);
+        Assert.Equal(TagCellState.Existing, existing.State);
+        Assert.Equal("神前暁", existing.DisplayValue);
+        Assert.False(existing.WillWrite);
+
+        // 3. 空欄に新規取得（緑）
+        var fetchedNew = TagCellEvaluator.Evaluate("", "畑亜貴", null, hasManualEdit: false, onlyFillEmpty: true);
+        Assert.Equal(TagCellState.FetchedNew, fetchedNew.State);
+        Assert.Equal("畑亜貴", fetchedNew.DisplayValue);
+        Assert.Equal("畑亜貴", fetchedNew.PatchValue);
+        Assert.True(fetchedNew.WillWrite);
+
+        // 4. 既存値と取得値が完全一致 → 変更なし（Existing）
+        var matched = TagCellEvaluator.Evaluate("神前暁", "神前暁", null, hasManualEdit: false, onlyFillEmpty: false);
+        Assert.Equal(TagCellState.Existing, matched.State);
+        Assert.False(matched.WillWrite);
+
+        // 5. 既存あり＋別候補あり＋空欄のみ補完ON → 既存保持（水色）＆候補保持
+        var kept = TagCellEvaluator.Evaluate("神前暁", "MONACA", null, hasManualEdit: false, onlyFillEmpty: true);
+        Assert.Equal(TagCellState.FetchedKeptExisting, kept.State);
+        Assert.Equal("神前暁", kept.DisplayValue);
+        Assert.Equal("MONACA", kept.PendingCandidateValue);
+        Assert.False(kept.WillWrite);
+        Assert.Null(kept.PatchValue);
+
+        // 6. 既存あり＋別候補あり＋空欄のみ補完OFF → 上書き予定（アンバー）＆旧値保持
+        var overwrite = TagCellEvaluator.Evaluate("神前暁", "MONACA", null, hasManualEdit: false, onlyFillEmpty: false);
+        Assert.Equal(TagCellState.FetchedOverwrite, overwrite.State);
+        Assert.Equal("MONACA", overwrite.DisplayValue);
+        Assert.Equal("神前暁", overwrite.PreviousValue);
+        Assert.Equal("MONACA", overwrite.PatchValue);
+        Assert.True(overwrite.WillWrite);
+
+        // 7. 手動編集（紫）
+        var edited = TagCellEvaluator.Evaluate("神前暁", "MONACA", "神前暁 (MONACA)", hasManualEdit: true, onlyFillEmpty: true);
+        Assert.Equal(TagCellState.Edited, edited.State);
+        Assert.Equal("神前暁 (MONACA)", edited.DisplayValue);
+        Assert.Equal("神前暁", edited.PreviousValue);
+        Assert.Equal("神前暁 (MONACA)", edited.PatchValue);
+        Assert.True(edited.WillWrite);
+
+        // 8. 手動で既存値に戻した場合は書き込みなし・別候補のみ残る
+        var reverted = TagCellEvaluator.Evaluate("神前暁", "MONACA", "神前暁", hasManualEdit: true, onlyFillEmpty: false);
+        Assert.Equal(TagCellState.FetchedKeptExisting, reverted.State);
+        Assert.Equal("神前暁", reverted.DisplayValue);
+        Assert.Equal("MONACA", reverted.PendingCandidateValue);
+        Assert.False(reverted.WillWrite);
+    }
+
     private sealed class FakeDeviceStorage : IDeviceStorage
     {
         public FakeDeviceStorage(string id, string name, long freeBytes)
