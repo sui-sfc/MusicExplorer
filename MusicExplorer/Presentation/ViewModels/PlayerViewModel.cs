@@ -144,6 +144,10 @@ public sealed class PlayerViewModel : ViewModelBase
     private bool _copyCompanions = true;
     private bool _setInputAfterPull;
     private bool _fastDirectMove;
+    private bool _excludeOffVocalOnTransfer;
+    private bool _excludeTvSizeOnTransfer;
+    private bool _optimizeArtworkForDap = true;
+    private int _maxArtworkSizePx = 800;
     private string _pullScope = "プレイヤーのみ（PC未登録曲）";
     private DeviceStorageItemViewModel? _pullSourceStorage;
     private DeviceStorageItemViewModel? _transferTargetStorage;
@@ -198,8 +202,10 @@ public sealed class PlayerViewModel : ViewModelBase
         CopyBetweenStoragesCommand  = new AsyncRelayCommand(() => TransferBetweenStoragesAsync(moveSource: false), () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
         MoveBetweenStoragesCommand  = new AsyncRelayCommand(() => TransferBetweenStoragesAsync(moveSource: true),  () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
         TransferToPlayerCommand     = new AsyncRelayCommand(TransferToPlayerAsync, () => !IsBusy && TransferTargetStorage != null && HasComparison);
-        SelectAllVisibleCommand     = new RelayCommand(() => { foreach (PlayerComparisonRowViewModel r in RowsView) r.IsSelected = true; });
-        ClearSelectionCommand       = new RelayCommand(() => { foreach (var r in Rows) r.IsSelected = false; });
+        AutoSplitTransferCommand    = new AsyncRelayCommand(AutoSplitTransferAsync, () => !IsBusy && Storages.Count(s => s.IsIncluded) >= 2 && HasComparison);
+        TransferPlaylistCommand     = new AsyncRelayCommand(TransferPlaylistAsync, () => !IsBusy && TransferTargetStorage != null);
+        SelectAllVisibleCommand     = new RelayCommand(() => { foreach (PlayerComparisonRowViewModel r in RowsView) r.IsSelected = true; OnPropertyChanged(nameof(TransferCapacitySummary)); });
+        ClearSelectionCommand       = new RelayCommand(() => { foreach (var r in Rows) r.IsSelected = false; OnPropertyChanged(nameof(TransferCapacitySummary)); });
         OpenRowFileCommand          = new RelayCommand(p => { if (p is PlayerComparisonRowViewModel r && File.Exists(r.LocationPath)) Shell.OpenWithDefaultApp(r.LocationPath); });
         ShowRowInExplorerCommand    = new RelayCommand(p => { if (p is PlayerComparisonRowViewModel r && !string.IsNullOrEmpty(r.LocationPath)) Shell.ShowInExplorer(r.LocationPath); });
     }
@@ -239,10 +245,14 @@ public sealed class PlayerViewModel : ViewModelBase
     public ICommand CopyBetweenStoragesCommand { get; }
     public ICommand MoveBetweenStoragesCommand { get; }
     public ICommand TransferToPlayerCommand { get; }
+    public ICommand AutoSplitTransferCommand { get; }
+    public ICommand TransferPlaylistCommand { get; }
     public ICommand SelectAllVisibleCommand { get; }
     public ICommand ClearSelectionCommand { get; }
     public ICommand OpenRowFileCommand { get; }
     public ICommand ShowRowInExplorerCommand { get; }
+
+    public IReadOnlyList<int> ArtworkSizeOptions { get; } = [600, 800, 1000, 1200];
 
     public bool IsBusy
     {
@@ -251,7 +261,7 @@ public sealed class PlayerViewModel : ViewModelBase
     }
     public bool IsIdle => !IsBusy;
     public bool HasStorages => Storages.Count > 0;
-    public bool HasComparison { get => _hasComparison; private set { if (SetField(ref _hasComparison, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public bool HasComparison { get => _hasComparison; private set { if (SetField(ref _hasComparison, value)) { OnPropertyChanged(nameof(TransferCapacitySummary)); CommandManager.InvalidateRequerySuggested(); } } }
     public PlayerComparisonSummary? LastSummary => _lastSummary;
 
     public string StatusText { get => _statusText; private set => SetField(ref _statusText, value); }
@@ -270,6 +280,10 @@ public sealed class PlayerViewModel : ViewModelBase
     public bool CopyCompanions { get => _copyCompanions; set => SetField(ref _copyCompanions, value); }
     public bool SetInputAfterPull { get => _setInputAfterPull; set => SetField(ref _setInputAfterPull, value); }
     public bool FastDirectMove { get => _fastDirectMove; set => SetField(ref _fastDirectMove, value); }
+    public bool ExcludeOffVocalOnTransfer { get => _excludeOffVocalOnTransfer; set { if (SetField(ref _excludeOffVocalOnTransfer, value)) OnPropertyChanged(nameof(TransferCapacitySummary)); } }
+    public bool ExcludeTvSizeOnTransfer { get => _excludeTvSizeOnTransfer; set { if (SetField(ref _excludeTvSizeOnTransfer, value)) OnPropertyChanged(nameof(TransferCapacitySummary)); } }
+    public bool OptimizeArtworkForDap { get => _optimizeArtworkForDap; set => SetField(ref _optimizeArtworkForDap, value); }
+    public int MaxArtworkSizePx { get => _maxArtworkSizePx; set => SetField(ref _maxArtworkSizePx, value); }
     public string PullScope { get => _pullScope; set => SetField(ref _pullScope, value); }
 
     public DeviceStorageItemViewModel? PullSourceStorage
@@ -281,12 +295,29 @@ public sealed class PlayerViewModel : ViewModelBase
     public DeviceStorageItemViewModel? TransferTargetStorage
     {
         get => _transferTargetStorage;
-        set { if (SetField(ref _transferTargetStorage, value)) CommandManager.InvalidateRequerySuggested(); }
+        set { if (SetField(ref _transferTargetStorage, value)) { OnPropertyChanged(nameof(TransferCapacitySummary)); CommandManager.InvalidateRequerySuggested(); } }
     }
 
-    public string Filter { get => _filter; set { if (SetField(ref _filter, value)) { RowsView.Refresh(); OnPropertyChanged(nameof(VisibleCountText)); } } }
-    public string Search { get => _search; set { if (SetField(ref _search, value)) { RowsView.Refresh(); OnPropertyChanged(nameof(VisibleCountText)); } } }
+    public string Filter { get => _filter; set { if (SetField(ref _filter, value)) { RowsView.Refresh(); OnPropertiesChanged(nameof(VisibleCountText), nameof(TransferCapacitySummary)); } } }
+    public string Search { get => _search; set { if (SetField(ref _search, value)) { RowsView.Refresh(); OnPropertiesChanged(nameof(VisibleCountText), nameof(TransferCapacitySummary)); } } }
     public string VisibleCountText => Rows.Count == 0 ? "" : $"{RowsView.Cast<object>().Count():N0} / {Rows.Count:N0} 件";
+
+    /// <summary>転送予定サイズと転送先空き容量の事前シミュレーション表示</summary>
+    public string TransferCapacitySummary
+    {
+        get
+        {
+            if (!HasComparison || TransferTargetStorage == null) return string.Empty;
+            var targets = ResolveTransferToPlayerTargets();
+            long needBytes = targets.Sum(t => t.Asset.FileSize);
+            long freeBytes = TransferTargetStorage.Storage.Info.FreeBytes;
+            if (freeBytes <= 0)
+                return $"転送予定: {targets.Count:N0} 曲 ({FileSizeConverter.Format(needBytes)})";
+            if (needBytes <= freeBytes)
+                return $"転送予定: {targets.Count:N0} 曲 ({FileSizeConverter.Format(needBytes)}) ／ {TransferTargetStorage.StorageName} 空き: {FileSizeConverter.Format(freeBytes)}（余裕 {FileSizeConverter.Format(freeBytes - needBytes)}）";
+            return $"⚠ 容量超過: {targets.Count:N0} 曲 ({FileSizeConverter.Format(needBytes)}) ＞ {TransferTargetStorage.StorageName} 空き {FileSizeConverter.Format(freeBytes)}（{FileSizeConverter.Format(needBytes - freeBytes)} オーバー → 自動振り分け可）";
+        }
+    }
 
     public int TotalLibraryTracks  { get => _totalLibraryTracks;  private set => SetField(ref _totalLibraryTracks, value); }
     public int TransferredCount    { get => _transferredCount;    private set => SetField(ref _transferredCount, value); }
@@ -566,28 +597,43 @@ public sealed class PlayerViewModel : ViewModelBase
         await ScanAndCompareAsync();
     }
 
-    private async Task TransferToPlayerAsync()
+    private List<LibraryTrack> ResolveTransferToPlayerTargets()
     {
-        if (IsBusy || TransferTargetStorage == null || _lastSummary == null) return;
-
         var checkedRows = Rows.Where(r => r.IsSelected && r.Item.LibraryTrack != null).Select(r => r.Item.LibraryTrack!).ToList();
-        var targets = checkedRows.Count > 0
+        var raw = checkedRows.Count > 0
             ? checkedRows
             : RowsView.Cast<PlayerComparisonRowViewModel>()
                 .Where(r => r.SyncStatus == DeviceSyncStatus.NotTransferred && r.Item.LibraryTrack != null)
                 .Select(r => r.Item.LibraryTrack!)
                 .ToList();
 
+        return raw.Where(t =>
+            (!ExcludeOffVocalOnTransfer || !t.IsOffVocal)
+            && (!ExcludeTvSizeOnTransfer || !t.IsTvSize)).ToList();
+    }
+
+    private async Task TransferToPlayerAsync()
+    {
+        if (IsBusy || TransferTargetStorage == null || _lastSummary == null) return;
+
+        var targets = ResolveTransferToPlayerTargets();
         if (targets.Count == 0)
         {
-            Dialogs.Info("転送対象の未転送曲がありません（個別に転送したい曲はチェックを入れてください）。");
+            Dialogs.Info("転送対象の未転送曲がありません（個別に転送したい曲はチェックを入れてください。Off Vocal / TV Size 除外設定もご確認ください）。");
             return;
         }
 
-        var modeNote = checkedRows.Count > 0 ? $"チェックした {targets.Count:N0} 曲" : $"表示中の未転送 {targets.Count:N0} 曲";
+        long totalBytes = targets.Sum(t => t.Asset.FileSize);
+        long freeBytes = TransferTargetStorage.Storage.Info.FreeBytes;
+        var capWarning = freeBytes > 0 && totalBytes > freeBytes
+            ? $"\n\n⚠ 注意: 転送合計 ({FileSizeConverter.Format(totalBytes)}) が転送先の空き容量 ({FileSizeConverter.Format(freeBytes)}) を超えています！"
+            : "";
+
+        var optNote = OptimizeArtworkForDap ? $" / ジャケ <= {MaxArtworkSizePx}px JPEG 最適化" : "";
         if (!Dialogs.Confirm(
-            $"{modeNote} を {TransferTargetStorage.FullLabel} へ転送しますか？\n（歌詞・ジャケットも一緒に転送: {(CopyCompanions ? "オン" : "オフ")}）",
-            "プレイヤーへの転送確認"))
+            $"{targets.Count:N0} 曲（{FileSizeConverter.Format(totalBytes)}）を {TransferTargetStorage.FullLabel} へ転送しますか？\n" +
+            $"（歌詞・ジャケット転送: {(CopyCompanions ? "オン" : "オフ")}{optNote}）{capWarning}",
+            "プレイヤーへの転送確認", warning: capWarning.Length > 0))
             return;
 
         IsBusy = true;
@@ -603,7 +649,9 @@ public sealed class PlayerViewModel : ViewModelBase
                 CopyCompanions,
                 _getVerifyCopies(),
                 progress,
-                _cts.Token);
+                _cts.Token,
+                optimizeArtworkForDap: OptimizeArtworkForDap,
+                maxArtworkSizePx: MaxArtworkSizePx);
 
             _appendLogs(res.Log);
             StatusText = $"転送完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
@@ -621,6 +669,124 @@ public sealed class PlayerViewModel : ViewModelBase
         }
 
         await ScanAndCompareAsync();
+    }
+
+    private async Task AutoSplitTransferAsync()
+    {
+        if (IsBusy || _lastSummary == null) return;
+        var activeStorages = Storages.Where(s => s.IsIncluded).Select(s => s.Storage).ToList();
+        if (activeStorages.Count < 2)
+        {
+            Dialogs.Info("自動振り分けには 2 つ以上のストレージ（内蔵 + microSD 等）が必要です。");
+            return;
+        }
+
+        var targets = ResolveTransferToPlayerTargets();
+        if (targets.Count == 0)
+        {
+            Dialogs.Info("転送対象の未転送曲がありません。");
+            return;
+        }
+
+        var plan = PlayerSyncService.PlanAutoSplitAcrossStorages(targets, activeStorages);
+        int assignedTotal = plan.Sum(p => p.Assigned.Count);
+        int overflow = targets.Count - assignedTotal;
+        var lines = plan.Select(p => $"・{p.Storage.Info.DisplayLabel}: {p.Assigned.Count:N0} 曲 ({FileSizeConverter.Format(p.AssignedBytes)})");
+        var overflowNote = overflow > 0 ? $"\n※ 残り {overflow:N0} 曲は空き容量不足のため未割り当てです。" : "";
+
+        if (!Dialogs.Confirm(
+            $"空き容量をもとに {assignedTotal:N0} 曲を複数ストレージへ自動振り分け転送しますか？\n\n{string.Join("\n", lines)}{overflowNote}",
+            "空き容量自動振り分け転送の確認"))
+            return;
+
+        IsBusy = true;
+        _cts = new CancellationTokenSource();
+        int totalTracks = 0, totalComp = 0, totalSkip = 0, totalFail = 0;
+        try
+        {
+            foreach (var (storage, assigned, _) in plan)
+            {
+                if (assigned.Count == 0) continue;
+                var progress = new Progress<DeviceTransferProgress>(p => StatusText = $"[{storage.Info.StorageName}] {p.Message}");
+                var res = await _syncService.TransferLibraryToStorageAsync(
+                    assigned,
+                    storage,
+                    _getLibraryRoot(),
+                    _getFolderTemplate(),
+                    CopyCompanions,
+                    _getVerifyCopies(),
+                    progress,
+                    _cts.Token,
+                    optimizeArtworkForDap: OptimizeArtworkForDap,
+                    maxArtworkSizePx: MaxArtworkSizePx);
+                _appendLogs(res.Log);
+                totalTracks += res.CopiedTracks;
+                totalComp   += res.CopiedCompanions;
+                totalSkip   += res.Skipped;
+                totalFail   += res.Failed;
+            }
+            StatusText = $"自動振り分け転送完了: 楽曲 {totalTracks:N0} / 付属 {totalComp:N0} / スキップ {totalSkip:N0} / エラー {totalFail:N0}";
+            Dialogs.Info(StatusText, "自動振り分け転送完了");
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "自動振り分け転送を中断しました。";
+        }
+        finally
+        {
+            IsBusy = false;
+            _cts?.Dispose();
+            _cts = null;
+        }
+
+        await ScanAndCompareAsync();
+    }
+
+    private async Task TransferPlaylistAsync()
+    {
+        if (IsBusy || TransferTargetStorage == null) return;
+        var picked = Dialogs.PickFile("DAP へ変換・転送するプレイリストを選択", "プレイリスト (*.m3u8;*.m3u)|*.m3u8;*.m3u|すべてのファイル (*.*)|*.*");
+        if (string.IsNullOrWhiteSpace(picked)) return;
+
+        IsBusy = true;
+        _cts = new CancellationTokenSource();
+        StatusText = $"プレイリストを DAP 用相対パスへ変換して転送中: {Path.GetFileName(picked)}";
+        try
+        {
+            var libTracks = await _libraryService.LoadAsync(_cts.Token);
+            var (converted, upload) = await _syncService.TransferPlaylistToStorageAsync(
+                picked,
+                TransferTargetStorage.Storage,
+                libTracks,
+                _lastSummary,
+                _getLibraryRoot(),
+                _getFolderTemplate(),
+                targetPlaylistSubfolder: "",
+                cancellationToken: _cts.Token);
+
+            if (converted.MatchedTracks == 0)
+            {
+                Dialogs.Info("プレイリスト内の曲が PC ライブラリと一致しませんでした。", "プレイリスト変換");
+                return;
+            }
+
+            var msg = $"プレイリスト転送完了: {converted.PlaylistFileName} → {TransferTargetStorage.FullLabel}\n"
+                    + $"変換成功: {converted.MatchedTracks:N0} 曲"
+                    + (converted.MissingTracks > 0 ? $" / 未一致: {converted.MissingTracks:N0} 曲" : "");
+            _appendLogs([LogEntry.Ok(msg.Replace("\n", " "))]);
+            StatusText = msg.Replace("\n", " ");
+            Dialogs.Info(msg, "プレイリスト転送完了");
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"プレイリストの転送に失敗しました:\n{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+            _cts?.Dispose();
+            _cts = null;
+        }
     }
 
     private List<DeviceTrackFile> ResolvePullTargets(string sourceStorageId)

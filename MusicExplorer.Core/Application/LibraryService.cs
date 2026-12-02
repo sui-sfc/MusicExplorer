@@ -29,6 +29,9 @@ public sealed record LibraryTrack(
     public string FileName => Path.GetFileName(CurrentPath);
     public bool HasAnyArt => CoverImagePath != null || Asset.Metadata?.HasEmbeddedArt == true;
     public bool HasAnyLyrics => LyricsFilePath != null || Asset.Metadata?.HasEmbeddedLyrics == true;
+    public bool IsOffVocal => AudioFormats.IsOffVocalOrInstrumental(Title, FileName);
+    public bool IsTvSize => AudioFormats.IsTvOrShortSize(Title, FileName);
+    public string Series => string.IsNullOrWhiteSpace(Asset.Metadata?.Grouping) ? "" : Asset.Metadata!.Grouping!;
 }
 
 public enum LibrarySort
@@ -48,6 +51,7 @@ public sealed class LibraryCriteria
     public string? Artist { get; init; }
     public string? Album { get; init; }
     public string? Genre { get; init; }
+    public string? Series { get; init; }
     public AudioQualityTier? Quality { get; init; }
     public string? Format { get; init; }
     public int MinRating { get; init; }
@@ -56,6 +60,7 @@ public sealed class LibraryCriteria
     public string? Search { get; init; }
     public bool OnlyWithLyrics { get; init; }
     public bool OnlyWithoutArtwork { get; init; }
+    public bool HideOffVocal { get; init; }
     public bool IncludeMissing { get; init; }
     public bool IncludeDuplicates { get; init; }
     public LibrarySort Sort { get; init; } = LibrarySort.ArtistAlbumTrack;
@@ -269,6 +274,7 @@ public sealed class LibraryService
                 || string.Equals(t.Artist, c.Artist, StringComparison.OrdinalIgnoreCase))
             && (string.IsNullOrEmpty(c.Album) || string.Equals(t.Album, c.Album, StringComparison.OrdinalIgnoreCase))
             && (string.IsNullOrEmpty(c.Genre) || string.Equals(t.Genre, c.Genre, StringComparison.OrdinalIgnoreCase))
+            && (string.IsNullOrEmpty(c.Series) || string.Equals(t.Series, c.Series, StringComparison.OrdinalIgnoreCase))
             && (c.Quality == null || t.QualityTier == c.Quality)
             && (string.IsNullOrEmpty(c.Format) || string.Equals(t.Format, c.Format, StringComparison.OrdinalIgnoreCase))
             && t.Rating >= c.MinRating
@@ -276,15 +282,19 @@ public sealed class LibraryService
             && (c.YearTo == null || (t.Year.HasValue && t.Year.Value <= c.YearTo.Value))
             && (!c.OnlyWithLyrics || t.HasAnyLyrics)
             && (!c.OnlyWithoutArtwork || !t.HasAnyArt)
+            && (!c.HideOffVocal || !t.IsOffVocal)
             && (term == null
                 || t.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || t.Artist.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || t.AlbumArtist.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || t.Album.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || t.Genre.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || t.Series.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || t.Format.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || t.Spec.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || (t.Asset.Metadata?.Composer?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (t.Asset.Metadata?.Arranger?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (t.Asset.Metadata?.Lyricist?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 || (t.Asset.Metadata?.Label?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 || (t.Asset.Metadata?.CatalogNumber?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 || t.CurrentPath.Contains(term, StringComparison.OrdinalIgnoreCase)));

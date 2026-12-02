@@ -18,9 +18,12 @@ public sealed class AudioMetadata
     public int? OriginalYear    { get; init; }
     public string? Genre        { get; init; }
     public string? Composer     { get; init; }
+    public string? Arranger     { get; init; }
+    public string? Lyricist     { get; init; }
     public string? Conductor    { get; init; }
     public string? Label        { get; init; }
     public string? CatalogNumber { get; init; }
+    public string? Grouping     { get; init; }
     public string? Isrc         { get; init; }
     public string? Comment      { get; init; }
     public int? Rating          { get; init; } // 0〜5

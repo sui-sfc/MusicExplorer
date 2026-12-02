@@ -17,6 +17,7 @@ MusicExplorer 本体は [MIT License](LICENSE) です。以下のオープンソ
 | [Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json) | MIT | Copyright (c) 2007 James Newton-King |
 | [ATL.NET (z440.atl.core)](https://github.com/Zeugma440/atldotnet) | MIT | Copyright (c) Zeugma440 |
 | [MediaDevices](https://github.com/Bassman2/MediaDevices) | MIT | Copyright (c) 2016-2026 Ralf Beckers |
+| [NAudio](https://github.com/naudio/NAudio) | MIT | Copyright (c) 2020 Mark Heath |
 | [WPF UI](https://github.com/lepoco/wpfui) | MIT | Copyright (c) 2021-2025 Leszek Pomianowski and WPF UI Contributors |
 
 The full license texts are available at each project's repository linked above.

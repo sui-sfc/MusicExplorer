@@ -44,6 +44,8 @@ public sealed class StatisticsViewModel : ViewModelBase
     private IReadOnlyList<BarItem> _specChart = [];
     private IReadOnlyList<BarItem> _decadeChart = [];
     private IReadOnlyList<BarItem> _labelChart = [];
+    private IReadOnlyList<BarItem> _composerChart = [];
+    private IReadOnlyList<BarItem> _arrangerChart = [];
     private IReadOnlyList<BarItem> _companionChart = [];
     private IReadOnlyList<BarItem> _artistTotalsChart = [];
 
@@ -65,11 +67,15 @@ public sealed class StatisticsViewModel : ViewModelBase
     public IReadOnlyList<BarItem> SpecChart         { get => _specChart;         private set => SetField(ref _specChart, value); }
     public IReadOnlyList<BarItem> DecadeChart       { get => _decadeChart;       private set => SetField(ref _decadeChart, value); }
     public IReadOnlyList<BarItem> LabelChart        { get => _labelChart;        private set => SetField(ref _labelChart, value); }
+    public IReadOnlyList<BarItem> ComposerChart     { get => _composerChart;     private set => SetField(ref _composerChart, value); }
+    public IReadOnlyList<BarItem> ArrangerChart     { get => _arrangerChart;     private set => SetField(ref _arrangerChart, value); }
     public IReadOnlyList<BarItem> CompanionChart    { get => _companionChart;    private set => SetField(ref _companionChart, value); }
     public IReadOnlyList<BarItem> ArtistTotalsChart { get => _artistTotalsChart; private set => SetField(ref _artistTotalsChart, value); }
 
     public bool HasGenres => GenreChart.Count > 0;
     public bool HasLabels => LabelChart.Count > 0;
+    public bool HasComposers => ComposerChart.Count > 0;
+    public bool HasArrangers => ArrangerChart.Count > 0;
     public bool HasDecades => DecadeChart.Count > 0;
     public bool HasSpecs => SpecChart.Count > 0;
     public bool HasArtistTotals => ArtistTotalsChart.Count > 0;
@@ -92,9 +98,11 @@ public sealed class StatisticsViewModel : ViewModelBase
         SpecChart      = BarItem.Build(stats.SpecBreakdown,      "#D97706");
         DecadeChart    = BarItem.Build(stats.DecadeBreakdown,    "#0F766E");
         LabelChart     = BarItem.Build(stats.LabelBreakdown,     "#4F46E5");
+        ComposerChart  = BarItem.Build(stats.ComposerBreakdown,  "#DB2777");
+        ArrangerChart  = BarItem.Build(stats.ArrangerBreakdown,  "#0D9488");
         CompanionChart = BarItem.Build(stats.CompanionBreakdown, "#EA580C");
 
-        OnPropertiesChanged(nameof(HasGenres), nameof(HasLabels), nameof(HasDecades), nameof(HasSpecs));
+        OnPropertiesChanged(nameof(HasGenres), nameof(HasLabels), nameof(HasComposers), nameof(HasArrangers), nameof(HasDecades), nameof(HasSpecs));
     }
 
     public void LoadHistory(StatsHistoryRepository repo)

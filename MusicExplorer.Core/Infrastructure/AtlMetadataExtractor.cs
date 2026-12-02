@@ -92,6 +92,12 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
                 ?? Clean(FindAdditional(additional, "LABEL", "ORGANIZATION", "PUBLISHER", "TPUB"));
             string? catalog = Clean(track.CatalogNumber)
                 ?? Clean(FindAdditional(additional, "CATALOGNUMBER", "CATALOG", "CATALOG #", "CATALOGNO"));
+            string? grouping = Clean(track.Group)
+                ?? Clean(FindAdditional(additional, "GROUPING", "CONTENTGROUP", "TIT1", "SERIES", "WORK"));
+            string? arranger = Clean(FindAdditional(additional, "ARRANGER", "ARRANGED BY", "ARRANGEDBY", "TPE4", "TIPL:arranger"))
+                ?? ExtractInvolvedPerson(additional, "arranger");
+            string? lyricist = Clean(track.Lyricist)
+                ?? Clean(FindAdditional(additional, "LYRICIST", "TEXT", "WRITER", "LYRICS BY", "LYRICSBY"));
 
             int? rating = ConvertPopularityToStars(track.Popularity);
             if (rating == null)
@@ -144,9 +150,12 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
                 OriginalYear        = track.OriginalReleaseYear is > 0 ? track.OriginalReleaseYear : (track.OriginalReleaseDate?.Year is > 0 ? track.OriginalReleaseDate.Value.Year : null),
                 Genre               = Clean(track.Genre),
                 Composer            = Clean(track.Composer),
+                Arranger            = arranger,
+                Lyricist            = lyricist,
                 Conductor           = Clean(track.Conductor),
                 Label               = label,
                 CatalogNumber       = catalog,
+                Grouping            = grouping,
                 Isrc                = Clean(track.ISRC),
                 Comment             = Clean(track.Comment),
                 Rating              = rating,
@@ -326,6 +335,27 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
             }
         }
         return null;
+    }
+
+    private static string? ExtractInvolvedPerson(IDictionary<string, string>? fields, string role)
+    {
+        var raw = FindAdditional(fields, "TIPL", "IPLS", "INVOLVEDPEOPLE");
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        // ID3v2 TIPL / IPLS は "role:name;role:name" や "role\0name\0..." 等の形式で入ることがある
+        var entries = raw.Split([';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
+        var matched = new List<string>();
+        foreach (var entry in entries)
+        {
+            var sepIdx = entry.IndexOf(':');
+            if (sepIdx > 0)
+            {
+                var k = entry[..sepIdx].Trim();
+                var v = entry[(sepIdx + 1)..].Trim();
+                if (k.Contains(role, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(v))
+                    matched.Add(v);
+            }
+        }
+        return matched.Count > 0 ? string.Join(" / ", matched.Distinct(StringComparer.OrdinalIgnoreCase)) : null;
     }
 
     internal static bool LooksLikeLrc(string text)
