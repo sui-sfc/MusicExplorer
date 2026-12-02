@@ -63,7 +63,11 @@ public sealed class DuplicateFileViewModel : ViewModelBase
     }
 
     public string Badge => IsRemoved ? "ごみ箱へ移動済み" : IsKept ? "残す" : "余分（重複）";
-    public bool CanSetKept => !IsKept && !IsRemoved;
+    /// <summary>
+    /// 「これを残す」はグループのファイルがまだ元の場所にあるとき（コピー・移動・退避の前）だけ使える。
+    /// 移動や退避の後に切り替えると、整理済みの曲の方をごみ箱へ送れてしまうため。
+    /// </summary>
+    public bool CanSetKept => !IsKept && !IsRemoved && Group.Files.All(f => !f.IsRemoved && File.Exists(f.Asset.SourcePath));
     public bool CanRecycle => !IsKept && !IsRemoved;
 
     public ImageSource? Thumbnail
@@ -115,6 +119,7 @@ public sealed class DuplicateGroupViewModel : ViewModelBase
 
     public void SetKept(DuplicateFileViewModel target)
     {
+        if (!target.CanSetKept) return;
         foreach (var f in Files)
         {
             f.IsKept = ReferenceEquals(f, target);
