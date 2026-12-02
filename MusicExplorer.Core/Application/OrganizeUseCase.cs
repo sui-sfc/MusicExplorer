@@ -480,7 +480,51 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             .Count();
         if (cueFolders > 0)
         {
-            ctx.Add(LogEntry.Warn($"CUE シート（.cue）を含むアルバムが {cueFolders:N0} 件あります。ファイル名を変更すると CUE 内の参照ファイル名とずれる場合があるため、CUE を使うアルバムはファイル名テンプレートを空欄にすることをおすすめします。"));
+            ctx.Add(LogEntry.Warn($"CUE シート（.cue）を含むアルバムが {cueFolders:N0} 件あります。ファイル名を変更した曲は、整理先の CUE の FILE 参照を新しい名前に合わせます（元の CUE は「元に戻す」で元どおりになります）。"));
+        }
+    }
+
+    /// <summary>
+    /// その場整理（入力と出力が同じフォルダ）で、CUE の FILE 参照をリネーム後の曲名に書き換える。
+    /// 元の内容はデータフォルダへ退避してジャーナルに残し、「元に戻す」で書き換え前に戻せるようにする。
+    /// （取り消しは新しい順なので、書き換えた CUE の削除 → 退避した元の CUE を戻す、の順になる）
+    /// </summary>
+    private async Task RewriteCueInPlaceAsync(RunContext ctx, string cuePath, IReadOnlyDictionary<string, string> renamedMap, CancellationToken ct)
+    {
+        string? backup = null;
+        bool journaled = false;
+        try
+        {
+            var backupDir = Path.Combine(AppPaths.DataDirectory, "cue-backup", ctx.RunId);
+            Directory.CreateDirectory(backupDir);
+            backup = Path.Combine(backupDir, $"{Guid.NewGuid():N}_{Path.GetFileName(cuePath)}");
+            File.Copy(cuePath, backup);
+            var originalHash = await FileHasher.ComputeFullAsync(backup, ct).ConfigureAwait(false);
+
+            var updatedRefs = CueSheetUpdater.RewriteFileReferences(cuePath, renamedMap);
+            if (updatedRefs == 0)
+            {
+                File.Delete(backup);
+                return;
+            }
+            var newHash = await FileHasher.ComputeFullAsync(cuePath, ct).ConfigureAwait(false);
+            _journal.Record(ctx.RunId, OperationKind.Move, cuePath, backup, originalHash, new FileInfo(backup).Length);
+            _journal.Record(ctx.RunId, OperationKind.Create, "(CUE の FILE 参照を更新)", cuePath, newHash, new FileInfo(cuePath).Length);
+            journaled = true;
+            ctx.Add(LogEntry.Info($"CUE シートの FILE 参照をリネーム後の曲名へ自動更新しました（{updatedRefs} 件）: {Path.GetFileName(cuePath)}"));
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ctx.Add(LogEntry.Warn($"CUE シートの FILE 参照を更新できませんでした（元のまま残しました）: {cuePath} - {ex.Message}"));
+        }
+        finally
+        {
+            // 途中で失敗・中断したら、書きかけの CUE を退避した元の内容に戻す
+            if (!journaled && backup != null && File.Exists(backup))
+            {
+                try { File.Copy(backup, cuePath, overwrite: true); File.Delete(backup); } catch { }
+            }
         }
     }
 
@@ -819,7 +863,6 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             bool canSafelyMove = move && !sameFolder && allInDir.All(a =>
                 a.Status == AssetStatus.Processed
                 || (a.Status == AssetStatus.Duplicate && !string.IsNullOrWhiteSpace(s.TrashDirectory)));
-            var effectiveKind = canSafelyMove ? OperationKind.Move : OperationKind.Copy;
 
             // リネームされた曲があれば、整理先 .cue 内の FILE "..." 参照も自動で追従させる
             var renamedMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -838,14 +881,14 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                 ct.ThrowIfCancellationRequested();
                 if (!File.Exists(comp.FullPath)) continue;
 
+                // CUE シートの FILE 参照をリネーム後の曲名へ合わせる必要があるか
+                bool cueNeedsRewrite = comp.Kind == CompanionKind.CueSheet && renamedMap.Count > 0
+                    && CueSheetUpdater.CountRewritableReferences(comp.FullPath, renamedMap) > 0;
+
                 if (sameFolder)
                 {
-                    if (comp.Kind == CompanionKind.CueSheet && renamedMap.Count > 0)
-                    {
-                        var updatedRefs = CueSheetUpdater.RewriteFileReferences(comp.FullPath, renamedMap);
-                        if (updatedRefs > 0)
-                            ctx.Add(LogEntry.Info($"CUE シートの FILE 参照をリネーム後の曲名へ自動更新しました（{updatedRefs} 件）: {comp.FileName}"));
-                    }
+                    if (cueNeedsRewrite)
+                        await RewriteCueInPlaceAsync(ctx, comp.FullPath, renamedMap, ct).ConfigureAwait(false);
                     if (comp.Kind == CompanionKind.Artwork
                         && (AudioFormats.IsFrontCoverFileName(comp.FileName) || bestPlacedCover == null))
                         bestPlacedCover = comp.FullPath;
@@ -856,14 +899,16 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                 try
                 {
                     var size = new FileInfo(comp.FullPath).Length;
-                    var r = canSafelyMove
+                    // 書き換える CUE は MOVE でもコピーにする（元の CUE を残し、「元に戻す」で元どおりにできるように）
+                    bool moveThis = canSafelyMove && !cueNeedsRewrite;
+                    var r = moveThis
                         ? await _fileOperator.MoveAsync(comp.FullPath, destPath, s.VerifyCopies, null, ct, fastCrossVolume: s.FastDirectMove).ConfigureAwait(false)
                         : await _fileOperator.CopyAsync(comp.FullPath, destPath, s.VerifyCopies, null, ct).ConfigureAwait(false);
                     if (r.Outcome == FileOpOutcome.Done)
                     {
                         string? recordedHash = r.Hash;
                         long recordedSize = size;
-                        if (comp.Kind == CompanionKind.CueSheet && renamedMap.Count > 0)
+                        if (cueNeedsRewrite)
                         {
                             var updatedRefs = CueSheetUpdater.RewriteFileReferences(r.Path, renamedMap);
                             if (updatedRefs > 0)
@@ -873,7 +918,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                                 ctx.Add(LogEntry.Info($"CUE シートの FILE 参照をリネーム後の曲名へ自動更新しました（{updatedRefs} 件）: {r.Path}"));
                             }
                         }
-                        _journal.Record(ctx.RunId, effectiveKind, comp.FullPath, r.Path, recordedHash, recordedSize);
+                        _journal.Record(ctx.RunId, moveThis ? OperationKind.Move : OperationKind.Copy, comp.FullPath, r.Path, recordedHash, recordedSize);
                         Interlocked.Increment(ref ctx.TransferredAlbumCompanions);
                     }
                     if (comp.Kind == CompanionKind.Artwork)

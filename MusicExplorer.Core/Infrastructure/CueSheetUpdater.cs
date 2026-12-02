@@ -49,7 +49,14 @@ public static partial class CueSheetUpdater
     /// 整理先へ配置した CUE ファイル内の FILE "旧ファイル名" を "新ファイル名" へ書き換える。
     /// 変更があった場合のみ上書きし、置換件数を返す。
     /// </summary>
-    public static int RewriteFileReferences(string cuePath, IReadOnlyDictionary<string, string> oldToNewFileName)
+    public static int RewriteFileReferences(string cuePath, IReadOnlyDictionary<string, string> oldToNewFileName) =>
+        RewriteFileReferences(cuePath, oldToNewFileName, write: true);
+
+    /// <summary>書き換えが必要な FILE 行の数（ファイルは変更しない）</summary>
+    public static int CountRewritableReferences(string cuePath, IReadOnlyDictionary<string, string> oldToNewFileName) =>
+        RewriteFileReferences(cuePath, oldToNewFileName, write: false);
+
+    private static int RewriteFileReferences(string cuePath, IReadOnlyDictionary<string, string> oldToNewFileName, bool write)
     {
         if (!File.Exists(cuePath) || oldToNewFileName.Count == 0) return 0;
 
@@ -76,7 +83,7 @@ public static partial class CueSheetUpdater
             }
         }
 
-        if (replaced > 0)
+        if (replaced > 0 && write)
             File.WriteAllText(cuePath, string.Join(newline, lines), encoding);
 
         return replaced;
