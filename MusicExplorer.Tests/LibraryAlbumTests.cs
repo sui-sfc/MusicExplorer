@@ -22,7 +22,9 @@ public class LibraryAlbumTests
             2020, "Anime", "FLAC", tier, "16bit-44.1kHz", 0, null, null, false, false);
     }
 
-    private static string P(params string[] parts) => Path.Combine(["/lib", .. parts]);
+    // OS ごとの絶対パス（Windows で "/lib" と書くと区切り文字が "\\" に正規化されて比較がずれる）
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "pe_lib");
+    private static string P(params string[] parts) => Path.Combine([Root, .. parts]);
 
     [Fact]
     public void GroupByAlbum_MergesDiscFoldersAndCompilations_SplitsSameNameInOtherFolders()
