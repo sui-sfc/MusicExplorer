@@ -1068,7 +1068,7 @@
                                             <CheckBox Content="mappings.json にも保存" IsChecked="{Binding SaveToMappingsJson}"/>
                                             <Button Content="全選択" Style="{StaticResource SmallButton}" Command="{Binding SelectAllVariantsCommand}"/>
                                             <Button Content="解除" Style="{StaticResource SmallButton}" Command="{Binding ClearVariantsCommand}"/>
-                                            <ui:Button Content="チェックした表記揺れを一括統一" Appearance="Primary" Icon="{ui:SymbolIcon TextBulletListCheckmark24}"
+                                            <ui:Button Content="チェックした表記揺れを一括統一" Appearance="Primary" Icon="{ui:SymbolIcon TextBulletListSquareEdit24}"
                                                        Padding="12,4" Margin="8,0,0,2" Command="{Binding ApplyVariantsCommand}"/>
                                         </WrapPanel>
                                     </Border>

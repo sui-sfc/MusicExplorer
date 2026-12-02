@@ -19,6 +19,18 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!--
+    画面（XAML）で使うアイコン名が WPF UI に実在するかを確かめるために、アプリと同じ版の WPF UI を
+    参照せずにダウンロードだけする（Windows 専用のため参照はできない）。アプリ側の版を上げたらここも合わせる。
+  -->
+  <ItemGroup>
+    <PackageDownload Include="WPF-UI" Version="[4.3.0]" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>NuGetPackageRoot</_Parameter1>
+      <_Parameter2>$(NuGetPackageRoot)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\MusicExplorer.Core\MusicExplorer.Core.csproj" />
   </ItemGroup>
