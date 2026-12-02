@@ -76,6 +76,13 @@ public partial class App : WpfApplication
             new Presentation.Services.MtpDeviceProvider(sp.GetRequiredService<IFileOperator>()),
             new RemovableDriveProvider(() => sp.GetRequiredService<UserPreferences>().CustomDeviceStorages, sp.GetRequiredService<IFileOperator>())));
         services.AddSingleton<PlayerSyncService>();
+        services.AddSingleton<ITagWriter, AtlTagWriter>();
+        services.AddSingleton(_ => new TagHistoryRepository(AppPaths.HistoryDatabase));
+        services.AddSingleton<MusicBrainzClient>();
+        services.AddSingleton<VocaDbClient>();
+        services.AddSingleton<LrclibClient>();
+        services.AddSingleton<TagCleanupService>();
+        services.AddSingleton<MetadataEnrichmentService>();
 
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();

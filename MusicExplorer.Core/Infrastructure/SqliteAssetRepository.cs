@@ -49,6 +49,8 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
                 OriginalYear         INTEGER,
                 Genre                TEXT,
                 Composer             TEXT,
+                Arranger             TEXT,
+                Lyricist             TEXT,
                 Conductor            TEXT,
                 Label                TEXT,
                 CatalogNumber        TEXT,
@@ -89,6 +91,23 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
             CREATE INDEX IF NOT EXISTS IX_Tracks_OutputPath ON Tracks(OutputPath);
             CREATE INDEX IF NOT EXISTS IX_Tracks_FullHash ON Tracks(FullHash);
             """);
+
+        // 既存 DB からの安全なマイグレーション（Arranger / Lyricist 列を追加）
+        EnsureColumn("Tracks", "Arranger", "TEXT");
+        EnsureColumn("Tracks", "Lyricist", "TEXT");
+    }
+
+    private void EnsureColumn(string table, string column, string sqlType)
+    {
+        using var check = _connection.CreateCommand();
+        check.CommandText = $"PRAGMA table_info({table})";
+        using var r = check.ExecuteReader();
+        while (r.Read())
+        {
+            if (string.Equals(r.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        Execute(_connection, $"ALTER TABLE {table} ADD COLUMN {column} {sqlType};");
     }
 
     public Task SaveAllAsync(IEnumerable<TrackAsset> assets, CancellationToken cancellationToken = default) =>
@@ -106,7 +125,7 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
                     INSERT INTO Tracks (
                         SourcePath, FileSize, FileCreatedAt, FileModifiedAt, PartialHash, FullHash, MetadataExtracted,
                         Title, Artist, AlbumArtist, Album, TrackNumber, TrackTotal, DiscNumber, DiscTotal,
-                        Year, OriginalYear, Genre, Composer, Conductor, Label, CatalogNumber, Isrc, Comment,
+                        Year, OriginalYear, Genre, Composer, Arranger, Lyricist, Conductor, Label, CatalogNumber, Isrc, Comment,
                         Rating, Bpm, IsCompilation, FormatLabel, CodecName, SampleRate, BitDepth, Bitrate,
                         Channels, DurationSeconds, IsLossless, IsVbr, ReplayGainTrackGain, ReplayGainAlbumGain,
                         DynamicRange, HasEmbeddedArt, EmbeddedArtCount, EmbeddedArtMime, HasEmbeddedLyrics,
@@ -116,7 +135,7 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
                     ) VALUES (
                         @SourcePath, @FileSize, @FileCreatedAt, @FileModifiedAt, @PartialHash, @FullHash, @MetadataExtracted,
                         @Title, @Artist, @AlbumArtist, @Album, @TrackNumber, @TrackTotal, @DiscNumber, @DiscTotal,
-                        @Year, @OriginalYear, @Genre, @Composer, @Conductor, @Label, @CatalogNumber, @Isrc, @Comment,
+                        @Year, @OriginalYear, @Genre, @Composer, @Arranger, @Lyricist, @Conductor, @Label, @CatalogNumber, @Isrc, @Comment,
                         @Rating, @Bpm, @IsCompilation, @FormatLabel, @CodecName, @SampleRate, @BitDepth, @Bitrate,
                         @Channels, @DurationSeconds, @IsLossless, @IsVbr, @ReplayGainTrackGain, @ReplayGainAlbumGain,
                         @DynamicRange, @HasEmbeddedArt, @EmbeddedArtCount, @EmbeddedArtMime, @HasEmbeddedLyrics,
@@ -143,6 +162,8 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
                         OriginalYear = excluded.OriginalYear,
                         Genre = excluded.Genre,
                         Composer = excluded.Composer,
+                        Arranger = excluded.Arranger,
+                        Lyricist = excluded.Lyricist,
                         Conductor = excluded.Conductor,
                         Label = excluded.Label,
                         CatalogNumber = excluded.CatalogNumber,
@@ -268,6 +289,8 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
         cmd.Parameters.AddWithValue("@OriginalYear", Db(m?.OriginalYear));
         cmd.Parameters.AddWithValue("@Genre", Db(m?.Genre));
         cmd.Parameters.AddWithValue("@Composer", Db(m?.Composer));
+        cmd.Parameters.AddWithValue("@Arranger", Db(m?.Arranger));
+        cmd.Parameters.AddWithValue("@Lyricist", Db(m?.Lyricist));
         cmd.Parameters.AddWithValue("@Conductor", Db(m?.Conductor));
         cmd.Parameters.AddWithValue("@Label", Db(m?.Label));
         cmd.Parameters.AddWithValue("@CatalogNumber", Db(m?.CatalogNumber));
@@ -324,6 +347,8 @@ public sealed class SqliteAssetRepository : IAssetRepository, IDisposable
             OriginalYear        = Int(r, "OriginalYear"),
             Genre               = Str(r, "Genre"),
             Composer            = Str(r, "Composer"),
+            Arranger            = Str(r, "Arranger"),
+            Lyricist            = Str(r, "Lyricist"),
             Conductor           = Str(r, "Conductor"),
             Label               = Str(r, "Label"),
             CatalogNumber       = Str(r, "CatalogNumber"),

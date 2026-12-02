@@ -497,6 +497,10 @@ public sealed class LibraryViewModel : ViewModelBase
             details.Add(new("DR", m!.DynamicRange!));
         if (!string.IsNullOrWhiteSpace(m?.Composer))
             details.Add(new("作曲家", m!.Composer!));
+        if (!string.IsNullOrWhiteSpace(m?.Arranger))
+            details.Add(new("編曲家", m!.Arranger!));
+        if (!string.IsNullOrWhiteSpace(m?.Lyricist))
+            details.Add(new("作詞家", m!.Lyricist!));
         if (!string.IsNullOrWhiteSpace(m?.Conductor))
             details.Add(new("指揮者", m!.Conductor!));
         if (!string.IsNullOrWhiteSpace(m?.Label))

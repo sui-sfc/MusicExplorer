@@ -38,6 +38,8 @@ public sealed class ScanStatistics
     public IReadOnlyList<(string Label, int Count)> SpecBreakdown      { get; init; } = [];
     public IReadOnlyList<(string Label, int Count)> DecadeBreakdown    { get; init; } = [];
     public IReadOnlyList<(string Label, int Count)> LabelBreakdown     { get; init; } = [];
+    public IReadOnlyList<(string Label, int Count)> ComposerBreakdown  { get; init; } = [];
+    public IReadOnlyList<(string Label, int Count)> ArrangerBreakdown  { get; init; } = [];
     public IReadOnlyList<(string Label, int Count)> CompanionBreakdown { get; init; } = [];
 
     public static ScanStatistics Build(IReadOnlyCollection<TrackAsset> assets, int filteredOut, int topN = 15)
@@ -130,6 +132,12 @@ public sealed class ScanStatistics
             LabelBreakdown = Top(assets
                 .Select(a => a.NormalizedLabel)
                 .Where(v => !string.IsNullOrWhiteSpace(v) && v != "Unknown")!, topN),
+            ComposerBreakdown = Top(assets
+                .Select(a => a.Metadata?.Composer)
+                .Where(v => !string.IsNullOrWhiteSpace(v))!, topN),
+            ArrangerBreakdown = Top(assets
+                .Select(a => a.Metadata?.Arranger)
+                .Where(v => !string.IsNullOrWhiteSpace(v))!, topN),
             CompanionBreakdown = companionChart.Where(x => x.Item2 > 0).ToList(),
         };
     }

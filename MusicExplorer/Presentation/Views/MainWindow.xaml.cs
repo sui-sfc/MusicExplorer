@@ -44,11 +44,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 if (MainTabs.SelectedItem == LibraryTab) _ = _vm.Library.EnsureLoadedAsync();
                 else if (MainTabs.SelectedItem == PlayerTab && !_vm.Player.HasStorages) _ = _vm.Player.RefreshDevicesAsync(notify: false);
+                else if (MainTabs.SelectedItem == TagManagerTab) _ = _vm.TagManager.EnsureLoadedAsync();
             }
         };
         Loaded += (_, _) =>
         {
             if (MainTabs.SelectedItem == LibraryTab) _ = _vm.Library.EnsureLoadedAsync();
+            else if (MainTabs.SelectedItem == TagManagerTab) _ = _vm.TagManager.EnsureLoadedAsync();
             _ = _vm.Player.RefreshDevicesAsync(notify: false);
         };
 

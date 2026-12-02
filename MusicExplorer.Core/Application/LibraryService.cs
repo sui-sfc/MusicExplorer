@@ -285,6 +285,8 @@ public sealed class LibraryService
                 || t.Format.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || t.Spec.Contains(term, StringComparison.OrdinalIgnoreCase)
                 || (t.Asset.Metadata?.Composer?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (t.Asset.Metadata?.Arranger?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (t.Asset.Metadata?.Lyricist?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 || (t.Asset.Metadata?.Label?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 || (t.Asset.Metadata?.CatalogNumber?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
                 || t.CurrentPath.Contains(term, StringComparison.OrdinalIgnoreCase)));

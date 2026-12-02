@@ -85,6 +85,8 @@ public sealed partial class PathResolver : IPathResolver
             ["{decade}"]      = decadeStr,
             ["{genre}"]       = S(genre),
             ["{composer}"]    = S(m?.Composer),
+            ["{arranger}"]    = S(m?.Arranger),
+            ["{lyricist}"]    = S(m?.Lyricist),
             ["{conductor}"]   = S(m?.Conductor),
             ["{label}"]       = S(label),
             ["{catalog}"]     = S(m?.CatalogNumber),

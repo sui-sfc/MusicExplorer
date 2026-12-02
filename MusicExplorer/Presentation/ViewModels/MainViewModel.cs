@@ -112,7 +112,13 @@ public sealed class MainViewModel : ViewModelBase
         LibraryService libraryService,
         UserPreferences preferences,
         IDeviceProvider deviceProvider,
-        PlayerSyncService playerSyncService)
+        PlayerSyncService playerSyncService,
+        TagCleanupService tagCleanupService,
+        MetadataEnrichmentService metadataEnrichmentService,
+        TagHistoryRepository tagHistoryRepository,
+        MusicBrainzClient musicBrainzClient,
+        VocaDbClient vocaDbClient,
+        LrclibClient lrclibClient)
     {
         _useCase = useCase;
         _pathResolver = pathResolver;
@@ -135,6 +141,17 @@ public sealed class MainViewModel : ViewModelBase
             getFolderTemplate: () => FolderTemplate.Trim(),
             getVerifyCopies: () => VerifyCopies,
             setInputDirectory: dir => InputDirectory = dir,
+            appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
+
+        TagManager = new TagManagerViewModel(
+            libraryService,
+            tagCleanupService,
+            metadataEnrichmentService,
+            tagHistoryRepository,
+            musicBrainzClient,
+            vocaDbClient,
+            lrclibClient,
+            reloadLibraryCallback: () => Library.ReloadAsync(),
             appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
 
         Player.ComparisonUpdated += (_, summary) => OnPlayerComparisonUpdated(summary);
@@ -188,6 +205,7 @@ public sealed class MainViewModel : ViewModelBase
     public StatisticsViewModel Statistics { get; }
     public LibraryViewModel Library { get; }
     public PlayerViewModel Player { get; }
+    public TagManagerViewModel TagManager { get; }
 
     public string PlayerBannerText { get => _playerBannerText; private set => SetField(ref _playerBannerText, value); }
     public ICommand OpenPlayerAndScanCommand { get; }
