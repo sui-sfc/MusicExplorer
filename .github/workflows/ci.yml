@@ -48,9 +48,9 @@ jobs:
           name: MusicExplorer-win-x64
           path: publish/
 
-      - name: リリースを作成（既定のブランチで、コミットメッセージに [release] を含むとき、または手動実行で指定したとき）
-        # 既定のブランチからだけ公開する（作業ブランチのコミットメッセージに [release] があっても公開しない）
-        if: github.ref_name == github.event.repository.default_branch && ((github.event_name == 'workflow_dispatch' && inputs.release) || contains(github.event.head_commit.message, '[release]'))
+      - name: リリースを作成（既定のブランチで、手動実行の release を指定したとき）
+        # 公開は既定のブランチでの手動実行だけ（コミットメッセージやマージした PR のタイトルでは公開しない）
+        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref_name == github.event.repository.default_branch
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

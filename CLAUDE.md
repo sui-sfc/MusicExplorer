@@ -51,7 +51,7 @@
    `gh api -X POST repos/sui-sfc/MusicExplorer/actions/workflows/ci.yml/dispatches --input -` に
    `{"ref":"main","inputs":{"release":"true","commit_screenshots":"false"}}` を渡す。
    - CI の「リリースを作成」が、`docs/releases/vX.Y.Z.md` とダウンロード手順をリリースノートにして、`MusicExplorer-win-x64.zip` を Releases に公開する。
-   - 既定のブランチ以外からは公開しない。同じバージョンが公開済み、またはリリースノートがないときは失敗する（上書きしない）。
+   - 公開は既定のブランチでの手動実行だけ（コミットメッセージの [release] では公開しない）。同じバージョンが公開済み、またはリリースノートがないときは失敗する（上書きしない）。
 4. Releases にタグ `vX.Y.Z` と zip ができたことを確かめる。
 
 ドキュメント・テスト・CI だけの変更ではリリースしません。毎晩の同期 PR も、利用者に届く変更を含むなら同じ手順でリリースします。
