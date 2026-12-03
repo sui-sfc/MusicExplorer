@@ -11,7 +11,7 @@
     <AssemblyName>MusicExplorer</AssemblyName>
     <RootNamespace>MusicExplorer</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>MusicExplorer</Product>
     <Description>タグ情報・音質スペックをもとに音楽ライブラリを安全に整理するツール</Description>
     <Authors>sui-sfc</Authors>
