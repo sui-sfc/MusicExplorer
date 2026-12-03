@@ -15,11 +15,15 @@ public sealed class QualityDupRowViewModel : ViewModelBase
     public QualityDuplicateItem Item { get; }
     public string GroupTitle { get; }
     public string Artist { get; }
+    public string Album { get; }
+    public bool IsAlternateGroup { get; }
 
-    public QualityDupRowViewModel(QualityDuplicateGroup group, QualityDuplicateItem item)
+    public QualityDupRowViewModel(QualityDuplicateGroup group, QualityDuplicateItem item, bool isAlternateGroup = false)
     {
         GroupTitle = group.GroupTitle;
         Artist = group.Artist;
+        Album = item.Track.Album;
+        IsAlternateGroup = isAlternateGroup;
         Item = item;
         _isSelected = item.RecommendedPrune;
     }
@@ -126,12 +130,15 @@ public sealed class LibraryHealthViewModel : ViewModelBase
     private readonly Func<string> _getTrashDirectory;
     private readonly Func<Task> _reloadLibraryCallback;
     private readonly Action<IReadOnlyList<LogEntry>> _appendLogs;
+    private readonly Action<string?, double, double, bool>? _reportActivity;
+    private readonly Func<bool>? _canStartExclusive;
+    private readonly Action? _notifyTagHistoryChanged;
 
     private IReadOnlyList<LibraryTrack> _allTracks = [];
     private Dictionary<string, LibraryTrack> _trackByPath = new(PathUtil.Comparer);
     private CancellationTokenSource? _cts;
     private bool _loaded;
-    private bool _isBusy;
+    private int _busyCount;
     private string _statusText = "タブを開くとライブラリ全体の健康診断（音質違い重複・完全性・文字化け・ReplayGain）を実行します。";
 
     // --- 1. 音質違い重複 ---
@@ -149,6 +156,8 @@ public sealed class LibraryHealthViewModel : ViewModelBase
     // --- 5. ReplayGain ---
     private bool _onlyMissingReplayGain = true;
 
+    public event EventHandler? BusyChanged;
+
     public LibraryHealthViewModel(
         LibraryService libraryService,
         LibraryHealthService healthService,
@@ -157,7 +166,10 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         ReplayGainAnalyzer replayGainAnalyzer,
         Func<string> getTrashDirectory,
         Func<Task> reloadLibraryCallback,
-        Action<IReadOnlyList<LogEntry>> appendLogs)
+        Action<IReadOnlyList<LogEntry>> appendLogs,
+        Action<string?, double, double, bool>? reportActivity = null,
+        Func<bool>? canStartExclusive = null,
+        Action? notifyTagHistoryChanged = null)
     {
         _libraryService = libraryService;
         _healthService = healthService;
@@ -167,9 +179,12 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         _getTrashDirectory = getTrashDirectory;
         _reloadLibraryCallback = reloadLibraryCallback;
         _appendLogs = appendLogs;
+        _reportActivity = reportActivity;
+        _canStartExclusive = canStartExclusive;
+        _notifyTagHistoryChanged = notifyTagHistoryChanged;
 
         ReloadCommand = new AsyncRelayCommand(ReloadAsync, () => !IsBusy);
-        StopCommand = new RelayCommand(() => _cts?.Cancel(), () => IsBusy);
+        StopCommand = new RelayCommand(Stop, () => IsBusy);
 
         RecycleQualityDupsCommand = new AsyncRelayCommand(() => PruneQualityDuplicatesAsync(useTrashFolder: false), () => !IsBusy && QualityDupRows.Any(r => r.IsSelected));
         MoveQualityDupsToTrashCommand = new AsyncRelayCommand(() => PruneQualityDuplicatesAsync(useTrashFolder: true), () => !IsBusy && QualityDupRows.Any(r => r.IsSelected));
@@ -205,20 +220,46 @@ public sealed class LibraryHealthViewModel : ViewModelBase
     public IReadOnlyList<int> BitrateThresholds { get; } = [128, 192, 256, 320];
     public IReadOnlyList<int> CoverResolutionThresholds { get; } = [300, 500, 800, 1000];
 
-    public bool IsBusy
-    {
-        get => _isBusy;
-        private set
-        {
-            if (SetField(ref _isBusy, value))
-            {
-                OnPropertyChanged(nameof(IsIdle));
-                CommandManager.InvalidateRequerySuggested();
-            }
-        }
-    }
+    public bool IsBusy => _busyCount > 0;
     public bool IsIdle => !IsBusy;
     public string StatusText { get => _statusText; private set => SetField(ref _statusText, value); }
+
+    private void BeginBusy()
+    {
+        if (++_busyCount == 1)
+        {
+            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle));
+            BusyChanged?.Invoke(this, EventArgs.Empty);
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private void EndBusy()
+    {
+        if (_busyCount > 0 && --_busyCount == 0)
+        {
+            _reportActivity?.Invoke(null, 0, 0, false);
+            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle));
+            BusyChanged?.Invoke(this, EventArgs.Empty);
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public void Stop() => _cts?.Cancel();
+
+    private CancellationTokenSource ReplaceCts()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        return _cts;
+    }
+
+    private void ReleaseCts()
+    {
+        _cts?.Dispose();
+        _cts = null;
+    }
 
     public string PrunePolicyLabel
     {
@@ -269,6 +310,8 @@ public sealed class LibraryHealthViewModel : ViewModelBase
     public ICommand SelectAllReplayGainCommand { get; }
     public ICommand ClearReplayGainCommand { get; }
 
+    public void MarkDirty() => _loaded = false;
+
     public async Task EnsureLoadedAsync()
     {
         if (!_loaded && !IsBusy)
@@ -277,17 +320,19 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
     public async Task ReloadAsync()
     {
-        IsBusy = true;
+        BeginBusy();
+        var cts = ReplaceCts();
         StatusText = "ライブラリ全体の健康診断を実行中...";
+        _reportActivity?.Invoke(StatusText, 0, 0, true);
         try
         {
-            _allTracks = await _libraryService.LoadAsync();
+            _allTracks = await _libraryService.LoadAsync(cts.Token);
             _trackByPath = _allTracks
                 .GroupBy(t => t.CurrentPath, PathUtil.Comparer)
                 .ToDictionary(g => g.Key, g => g.First(), PathUtil.Comparer);
 
             RefreshQualityDuplicates();
-            await RefreshIntegrityAsync();
+            await RefreshIntegrityAsync(cts.Token);
             RefreshSeries();
             RefreshMojibake();
             RefreshReplayGainList();
@@ -295,13 +340,18 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
             StatusText = $"診断完了: 音質違い重複 {QualityDupGroupCount:N0} グループ (足切り候補 {QualityPruneCount:N0} 曲) · 完全性問題 {IntegrityRows.Count:N0} アルバム · 文字化け {MojibakeRows.Count:N0} 曲 · ReplayGain未計算 {ReplayGainRows.Count:N0} 曲";
         }
+        catch (OperationCanceledException)
+        {
+            StatusText = "健康診断を中断しました。";
+        }
         catch (Exception ex)
         {
             StatusText = $"診断エラー: {ex.Message}";
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
@@ -319,17 +369,19 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         QualityDupGroupCount = groups.Count;
         QualityPruneCount = groups.Sum(g => g.PruneCandidateCount);
 
-        foreach (var g in groups)
+        for (int gi = 0; gi < groups.Count; gi++)
         {
+            var g = groups[gi];
+            bool alt = gi % 2 == 1;
             foreach (var item in g.Items)
-                QualityDupRows.Add(new QualityDupRowViewModel(g, item));
+                QualityDupRows.Add(new QualityDupRowViewModel(g, item, alt));
         }
         CommandManager.InvalidateRequerySuggested();
     }
 
-    private async Task RefreshIntegrityAsync()
+    private async Task RefreshIntegrityAsync(CancellationToken ct = default)
     {
-        var issues = await Task.Run(() => _healthService.AnalyzeAlbumIntegrity(_allTracks, _metadataExtractor, MinCoverResolutionPx));
+        var issues = await Task.Run(() => _healthService.AnalyzeAlbumIntegrity(_allTracks, _metadataExtractor, MinCoverResolutionPx), ct);
         IntegrityRows.Clear();
         foreach (var i in issues) IntegrityRows.Add(new IntegrityRowViewModel(i));
         MissingTrackAlbums   = issues.Count(i => i.HasMissingTracks);
@@ -366,6 +418,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
     private async Task PruneQualityDuplicatesAsync(bool useTrashFolder)
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var targets = QualityDupRows.Where(r => r.IsSelected && File.Exists(r.CurrentPath)).ToList();
         if (targets.Count == 0) return;
 
@@ -386,20 +439,26 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             "音質足切り整理の確認", warning: true))
             return;
 
-        IsBusy = true;
+        BeginBusy();
+        var cts = ReplaceCts();
         int done = 0, failed = 0;
         var fileOp = new FileOperator();
         var logs = new List<LogEntry>();
 
         try
         {
-            foreach (var r in targets)
+            for (int i = 0; i < targets.Count; i++)
             {
+                cts.Token.ThrowIfCancellationRequested();
+                var r = targets[i];
+                var msg = $"音質足切り処理中... {i + 1:N0}/{targets.Count:N0} ({Path.GetFileName(r.CurrentPath)})";
+                StatusText = msg;
+                _reportActivity?.Invoke(msg, i, targets.Count, false);
                 try
                 {
                     if (useTrashFolder && trashDir != null)
                     {
-                        await fileOp.MoveToTrashAsync(r.CurrentPath, trashDir);
+                        await fileOp.MoveToTrashAsync(r.CurrentPath, trashDir, cts.Token);
                         logs.Add(LogEntry.Ok($"退避: {r.CurrentPath} → {trashDir}"));
                     }
                     else
@@ -409,6 +468,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
                     }
                     done++;
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     failed++;
@@ -420,14 +480,21 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             await _reloadLibraryCallback();
             StatusText = $"音質足切り完了: {done:N0} 曲を処理 / 失敗 {failed:N0} 曲";
         }
+        catch (OperationCanceledException)
+        {
+            if (logs.Count > 0) _appendLogs(logs);
+            StatusText = $"音質足切りを中断しました（処理済み {done:N0} 曲）。";
+        }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
     private async Task ApplySeriesAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = SeriesRows.Where(r => r.IsSelected && !string.IsNullOrWhiteSpace(r.TargetSeries)).ToList();
         if (selected.Count == 0) return;
 
@@ -444,27 +511,46 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         if (targets.Count == 0) return;
 
         if (!Dialogs.Confirm(
-            $"{selected.Count:N0} アルバム（計 {targets.Count:N0} 曲）に作品・シリーズ名（Grouping タグ）を一括書き込みしますか？\n※ 「タグ整備・歌詞」タブの Undo で元に戻せます。",
+            $"{selected.Count:N0} アルバム（計 {targets.Count:N0} 曲）に作品・シリーズ名（Grouping タグ）を一括書き込みしますか？\n※ 変更前のタグは保存されるため Undo で元に戻せます。",
             "作品・シリーズ一括書き込みの確認"))
             return;
 
-        IsBusy = true;
+        BeginBusy();
+        var cts = ReplaceCts();
         try
         {
-            var res = await _enrichmentService.ApplyPatchesAsync(targets, $"作品・シリーズ付与 ({selected.Count} アルバム)", onlyFillEmpty: false);
-            _appendLogs(res.Messages.Select(LogEntry.Ok).ToList());
+            var prog = new Progress<(int Done, int Total, string FileName)>(p =>
+            {
+                var msg = $"作品・シリーズ書き込み中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
+                StatusText = msg;
+                _reportActivity?.Invoke(msg, p.Done, p.Total, p.Total <= 0);
+            });
+            var res = await _enrichmentService.ApplyPatchesAsync(
+                targets, $"作品・シリーズ付与 ({selected.Count} アルバム)", onlyFillEmpty: false, progress: prog, cancellationToken: cts.Token);
+            AppendPatchLogs(res);
+            _notifyTagHistoryChanged?.Invoke();
             await ReloadAsync();
             await _reloadLibraryCallback();
-            StatusText = res.Messages[0];
+            StatusText = res.Messages.FirstOrDefault() ?? "作品・シリーズを書き込みました。";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "作品・シリーズ書き込みを中断しました。";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"作品・シリーズ書き込みエラー: {ex.Message}";
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
     private async Task FixMojibakeAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = MojibakeRows.Where(r => r.IsSelected).ToList();
         if (selected.Count == 0) return;
 
@@ -473,26 +559,45 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             "文字化け修復の確認"))
             return;
 
-        IsBusy = true;
+        BeginBusy();
+        var cts = ReplaceCts();
         try
         {
             var targets = selected
                 .Select(r => (r.Candidate.Track.Asset, r.Candidate.Track.CurrentPath, r.Candidate.FixedPatch))
                 .ToList();
-            var res = await _enrichmentService.ApplyPatchesAsync(targets, $"文字化けタグ修復 ({targets.Count} 曲)", onlyFillEmpty: false);
-            _appendLogs(res.Messages.Select(LogEntry.Ok).ToList());
+            var prog = new Progress<(int Done, int Total, string FileName)>(p =>
+            {
+                var msg = $"文字化けタグ修復中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
+                StatusText = msg;
+                _reportActivity?.Invoke(msg, p.Done, p.Total, p.Total <= 0);
+            });
+            var res = await _enrichmentService.ApplyPatchesAsync(
+                targets, $"文字化けタグ修復 ({targets.Count} 曲)", onlyFillEmpty: false, progress: prog, cancellationToken: cts.Token);
+            AppendPatchLogs(res);
+            _notifyTagHistoryChanged?.Invoke();
             await ReloadAsync();
             await _reloadLibraryCallback();
-            StatusText = res.Messages[0];
+            StatusText = res.Messages.FirstOrDefault() ?? "文字化けタグを修復しました。";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "文字化け修復を中断しました。";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"文字化け修復エラー: {ex.Message}";
         }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
     }
 
     private async Task AnalyzeReplayGainAsync()
     {
+        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = ReplayGainRows.Where(r => r.IsSelected).Select(r => r.Track).ToList();
         if (selected.Count == 0) return;
 
@@ -501,28 +606,53 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             "ReplayGain 解析の確認"))
             return;
 
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        IsBusy = true;
+        BeginBusy();
+        var cts = ReplaceCts();
         try
         {
             var prog = new Progress<(int Done, int Total, string FileName)>(p =>
-                StatusText = $"ReplayGain 解析中... {p.Done:N0}/{p.Total:N0} ({p.FileName})");
+            {
+                var msg = $"ReplayGain 解析中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
+                StatusText = msg;
+                _reportActivity?.Invoke(msg, p.Done, p.Total, p.Total <= 0);
+            });
 
             var res = await _enrichmentService.AnalyzeAndApplyReplayGainAsync(
-                selected, _replayGainAnalyzer, onlyMissingReplayGain: OnlyMissingReplayGain, progress: prog, cancellationToken: _cts.Token);
-            _appendLogs(res.Messages.Select(LogEntry.Ok).ToList());
+                selected, _replayGainAnalyzer, onlyMissingReplayGain: OnlyMissingReplayGain, progress: prog, cancellationToken: cts.Token);
+            AppendPatchLogs(res);
+            _notifyTagHistoryChanged?.Invoke();
             await ReloadAsync();
             await _reloadLibraryCallback();
-            StatusText = res.Messages[0];
+            StatusText = res.Messages.FirstOrDefault() ?? "ReplayGain 解析が完了しました。";
         }
         catch (OperationCanceledException)
         {
             StatusText = "ReplayGain 解析を中断しました。";
         }
+        catch (Exception ex)
+        {
+            StatusText = $"ReplayGain 解析エラー: {ex.Message}";
+        }
         finally
         {
-            IsBusy = false;
+            ReleaseCts();
+            EndBusy();
         }
+    }
+
+    private void AppendPatchLogs(TagApplyResult res)
+    {
+        var entries = new List<LogEntry>();
+        for (int i = 0; i < res.Messages.Count; i++)
+        {
+            var msg = res.Messages[i];
+            if (i == 0)
+                entries.Add(res.FailedTracks > 0 ? LogEntry.Warn(msg) : LogEntry.Ok(msg));
+            else if (msg.Contains("失敗") || msg.Contains("エラー"))
+                entries.Add(LogEntry.Error(msg));
+            else
+                entries.Add(LogEntry.Warn(msg));
+        }
+        if (entries.Count > 0) _appendLogs(entries);
     }
 }

@@ -16,9 +16,25 @@ public sealed class MappingConfig
     /// <summary>レーベル名マッピング: 元の名前 → 統一する名前</summary>
     public Dictionary<string, string> Label { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    internal KeyValuePair<string, string>[] GetArtistByLength() => SortByKeyLength(Artist);
-    internal KeyValuePair<string, string>[] GetGenreByLength()  => SortByKeyLength(Genre);
-    internal KeyValuePair<string, string>[] GetLabelByLength()  => SortByKeyLength(Label);
+    private KeyValuePair<string, string>[]? _artistByLength;
+    private KeyValuePair<string, string>[]? _genreByLength;
+    private KeyValuePair<string, string>[]? _labelByLength;
+    private int _artistCount = -1, _genreCount = -1, _labelCount = -1;
+
+    internal KeyValuePair<string, string>[] GetArtistByLength() =>
+        _artistByLength != null && _artistCount == Artist.Count
+            ? _artistByLength
+            : (_artistCount = Artist.Count, _artistByLength = SortByKeyLength(Artist)).Item2;
+
+    internal KeyValuePair<string, string>[] GetGenreByLength() =>
+        _genreByLength != null && _genreCount == Genre.Count
+            ? _genreByLength
+            : (_genreCount = Genre.Count, _genreByLength = SortByKeyLength(Genre)).Item2;
+
+    internal KeyValuePair<string, string>[] GetLabelByLength() =>
+        _labelByLength != null && _labelCount == Label.Count
+            ? _labelByLength
+            : (_labelCount = Label.Count, _labelByLength = SortByKeyLength(Label)).Item2;
 
     private static KeyValuePair<string, string>[] SortByKeyLength(Dictionary<string, string> map) =>
         map.Where(p => !string.IsNullOrWhiteSpace(p.Key)).OrderByDescending(p => p.Key.Length).ToArray();
@@ -69,9 +85,12 @@ public sealed class MappingConfig
 /// </summary>
 public sealed class MappingConfigProvider
 {
+    private const long CheckIntervalMs = 1000;
+
     private readonly string? _path;
     private MappingConfig _current;
     private DateTime _loadedStamp;
+    private long _lastCheckTick;
     private readonly object _lock = new();
 
     public MappingConfigProvider(string path)
@@ -97,10 +116,20 @@ public sealed class MappingConfigProvider
     {
         get
         {
+            if (_path == null) return _current;
+            var now = Environment.TickCount64;
+            if (now - Volatile.Read(ref _lastCheckTick) < CheckIntervalMs)
+                return _current;
+
             lock (_lock)
             {
-                if (_path != null && File.Exists(_path) && File.GetLastWriteTimeUtc(_path) != _loadedStamp)
-                    Reload();
+                now = Environment.TickCount64;
+                if (now - _lastCheckTick >= CheckIntervalMs)
+                {
+                    _lastCheckTick = now;
+                    if (File.Exists(_path) && File.GetLastWriteTimeUtc(_path) != _loadedStamp)
+                        Reload();
+                }
                 return _current;
             }
         }
@@ -113,6 +142,7 @@ public sealed class MappingConfigProvider
         {
             _loadedStamp = File.GetLastWriteTimeUtc(_path);
             _current = MappingConfig.Load(_path);
+            _lastCheckTick = Environment.TickCount64;
             LastError = null;
         }
         catch (Exception ex)

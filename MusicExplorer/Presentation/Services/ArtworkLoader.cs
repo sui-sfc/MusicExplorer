@@ -38,7 +38,7 @@ public static class ArtworkLoader
         var sourceKey = !string.IsNullOrEmpty(externalCoverPath) && File.Exists(externalCoverPath)
             ? externalCoverPath
             : audioPath;
-        var key = $"{decodeWidth}|{sourceKey}";
+        var key = BuildMemoryKey(sourceKey, decodeWidth);
         if (Memory.TryGetValue(key, out var cached)) return cached;
 
         await Gate.WaitAsync(ct).ConfigureAwait(false);
@@ -51,6 +51,18 @@ public static class ArtworkLoader
         }
         catch (OperationCanceledException) { return null; }
         finally { Gate.Release(); }
+    }
+
+    private static string BuildMemoryKey(string sourceKey, int decodeWidth)
+    {
+        try
+        {
+            var info = new FileInfo(sourceKey);
+            if (info.Exists)
+                return $"{decodeWidth}|{sourceKey}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
+        }
+        catch { }
+        return $"{decodeWidth}|{sourceKey}";
     }
 
     private static void Remember(string key, ImageSource? image)
@@ -159,15 +171,20 @@ public static class ArtworkLoader
 
     private static void TrySave(BitmapSource image, string cacheFile)
     {
+        string? tmp = null;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(cacheFile)!);
-            var tmp = cacheFile + ".tmp";
+            tmp = $"{cacheFile}.{Guid.NewGuid():N}.tmp";
             var enc = new JpegBitmapEncoder { QualityLevel = 88 };
             enc.Frames.Add(BitmapFrame.Create(image));
             using (var fs = File.Create(tmp)) enc.Save(fs);
             File.Move(tmp, cacheFile, overwrite: true);
         }
-        catch { }
+        catch
+        {
+            if (tmp != null && File.Exists(tmp))
+                try { File.Delete(tmp); } catch { }
+        }
     }
 }

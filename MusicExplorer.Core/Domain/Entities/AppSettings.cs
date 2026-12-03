@@ -78,5 +78,8 @@ public sealed class AppSettings
     /// <summary>診断用の詳細ログを出す</summary>
     public bool VerboseLog { get; set; }
 
+    /// <summary>重複タブでユーザーが「これを残す」に指定したファイルパス群（次回実行時に優先保持する）</summary>
+    public IReadOnlyCollection<string>? PreferredDuplicateKeepPaths { get; set; }
+
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 }

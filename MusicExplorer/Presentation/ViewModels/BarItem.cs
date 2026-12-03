@@ -12,14 +12,14 @@ public sealed class BarItem
     public Brush? Fill    { get; init; }
     public string Tooltip { get; init; } = string.Empty;
 
-    public static IReadOnlyList<BarItem> Build(IEnumerable<(string Label, int Count)> items, string hexColor)
+    public static IReadOnlyList<BarItem> Build(IEnumerable<(string Label, int Count)> items, string hexColor, int? totalOverride = null)
     {
         var brush = (Brush)new BrushConverter().ConvertFromString(hexColor)!;
         brush.Freeze();
 
         var list = items.ToList();
         int max = list.Count > 0 ? Math.Max(1, list.Max(x => x.Count)) : 1;
-        int total = Math.Max(1, list.Sum(x => x.Count));
+        int total = totalOverride is > 0 ? totalOverride.Value : Math.Max(1, list.Sum(x => x.Count));
         return list.Select(x => new BarItem
         {
             Label   = x.Label,

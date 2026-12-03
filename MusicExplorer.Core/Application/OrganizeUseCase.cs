@@ -208,6 +208,8 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                     await _duplicateDetector.DetectDuplicatesAsync(active, s.MaxDegreeOfParallelism, hashProgress, ct)
                         .ConfigureAwait(false);
 
+                    ApplyPreferredDuplicateKeep(active, s.PreferredDuplicateKeepPaths);
+
                     dupGroups = active
                         .Where(a => a.DuplicateGroupId != null)
                         .GroupBy(a => a.DuplicateGroupId!)
@@ -368,6 +370,9 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                 // r == null: 中断で読まなかったファイル。読み取り済みにせず、次回読む
             }
             if (failures > 20) ctx.Add(LogEntry.Warn($"…ほか {failures - 20:N0} 件のファイルでタグを読み取れませんでした。"));
+
+            // 中断されていた場合、ここまでに読めた分を反映し終えたのでキャンセルを送出してキャッシュ保存へ進む
+            ct.ThrowIfCancellationRequested();
         }
 
         if (cacheHits > 0 || needs.Count > 0)
@@ -403,6 +408,34 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
                     : $"{a.FileName}: Artist={m.EffectiveAlbumArtist ?? "-"} Album={m.Album ?? "-"} Title={m.Title ?? "-"} " +
                       $"Year={m.EffectiveYear?.ToString() ?? "-"} {a.FormatLabel} {a.SpecDisplay} " +
                       $"Art={(a.HasAnyArtwork ? "○" : "-")} Lyrics={(a.HasAnyLyrics ? "○" : "-")}"));
+            }
+        }
+    }
+
+    private static void ApplyPreferredDuplicateKeep(List<TrackAsset> active, IReadOnlyCollection<string>? preferredPaths)
+    {
+        if (preferredPaths == null || preferredPaths.Count == 0) return;
+        var prefSet = new HashSet<string>(preferredPaths, PathUtil.Comparer);
+        foreach (var group in active.Where(a => a.DuplicateGroupId != null).GroupBy(a => a.DuplicateGroupId!))
+        {
+            var members = group.ToList();
+            var preferred = members.FirstOrDefault(a => prefSet.Contains(a.SourcePath));
+            if (preferred == null || preferred.IsKeptInDuplicateGroup) continue;
+
+            foreach (var m in members)
+            {
+                bool keep = ReferenceEquals(m, preferred);
+                m.IsKeptInDuplicateGroup = keep;
+                if (keep)
+                {
+                    m.Status = m.HasAlbumTags ? AssetStatus.MetadataOk
+                        : m.HasCoreTags ? AssetStatus.PartialMetadata
+                        : AssetStatus.NoMetadata;
+                }
+                else
+                {
+                    m.Status = AssetStatus.Duplicate;
+                }
             }
         }
     }

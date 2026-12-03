@@ -65,35 +65,43 @@ internal static class ScreenshotRunner
             await vm.StartAsync();
 
             var tabs = (TabControl)window.FindName("MainTabs");
-            // タブの並び: 実行ログ(0) / ファイル一覧(1) / ライブラリ(2) / プレイヤー(3) / 統計(4) / 重複(5) / ヘルプ(6)
-            (int Tab, string Name)[] shots =
-            [
-                (0, "01-log"), (1, "02-files"), (2, "07-library"), (3, "08-player"), (4, "03-statistics"), (5, "04-duplicates"),
-            ];
-            foreach (var (tab, name) in shots)
+            var subTabs = window.FindName("OrganizeSubTabs") as TabControl;
+
+            async Task CaptureTab(string tabName, string? subTabName, string fileName, Func<Task>? afterSelect = null)
             {
-                tabs.SelectedIndex = tab;
+                if (window.FindName(tabName) is TabItem ti) tabs.SelectedItem = ti;
+                if (subTabName != null && subTabs != null && window.FindName(subTabName) is TabItem sti)
+                    subTabs.SelectedItem = sti;
                 await Settle(window, 600);
-                if (tab == 0 && window.FindName("LogListBox") is ListBox log && log.Items.Count > 0)
+                if (afterSelect != null) await afterSelect();
+                Save(window, Path.Combine(outputDir, fileName + ".png"));
+            }
+
+            await CaptureTab("OrganizeTab", "LogSubTab", "01-log", async () =>
+            {
+                if (window.FindName("LogListBox") is ListBox log && log.Items.Count > 0)
                 {
                     log.ScrollIntoView(log.Items[0]);
                     await Settle(window, 300);
                 }
-                if (tab == 2)
-                {
-                    await vm.Library.EnsureLoadedAsync();
-                    await Settle(window, 400);
-                    vm.Library.Selected = vm.Library.Rows.FirstOrDefault()?.FirstOrDefault();
-                    await Settle(window, 2500);
-                }
-                if (tab == 5) await Settle(window, 1500);
-                Save(window, Path.Combine(outputDir, name + ".png"));
-            }
+            });
+            await CaptureTab("OrganizeTab", "FilesSubTab", "02-files");
+            await CaptureTab("LibraryTab", null, "07-library", async () =>
+            {
+                await vm.Library.EnsureLoadedAsync();
+                await Settle(window, 400);
+                vm.Library.Selected = vm.Library.Rows.FirstOrDefault()?.FirstOrDefault();
+                await Settle(window, 2500);
+            });
+            await CaptureTab("PlayerTab", null, "08-player");
+            await CaptureTab("StatsTab", null, "03-statistics");
+            await CaptureTab("OrganizeTab", "DuplicatesSubTab", "04-duplicates", () => Settle(window, 1500));
 
-            tabs.SelectedIndex = 0;
-            if (window.FindName("OptionsExpander") is Expander exp) exp.IsExpanded = true;
-            await Settle(window, 600);
-            Save(window, Path.Combine(outputDir, "06-options.png"));
+            await CaptureTab("OrganizeTab", "LogSubTab", "06-options", async () =>
+            {
+                if (window.FindName("OptionsExpander") is Expander exp) exp.IsExpanded = true;
+                await Settle(window, 600);
+            });
         }
         catch (Exception ex)
         {

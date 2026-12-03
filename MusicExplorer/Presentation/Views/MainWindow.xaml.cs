@@ -28,23 +28,26 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _deviceRefreshTimer.Tick += async (_, _) =>
         {
             _deviceRefreshTimer.Stop();
-            await _vm.Player.RefreshDevicesAsync(notify: true);
+            await _vm.Player.RefreshDevicesAsync(notify: true, autoScanIfConnected: true);
         };
 
         RestoreWindowPlacement();
         viewModel.LogAppended += (_, _) => ScrollLogToEnd();
+        viewModel.OpenOrganizeTabRequested += (_, _) => MainTabs.SelectedItem = OrganizeTab;
         viewModel.OpenPlayerTabRequested += (_, _) => MainTabs.SelectedItem = PlayerTab;
         viewModel.OpenTagManagerTabRequested += (_, _) => MainTabs.SelectedItem = TagManagerTab;
+        viewModel.ThemeChanged += (_, dark) => App.ApplyTheme(dark);
 
         LibraryList.SizeChanged += (_, e) => _vm.Library.SetAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
         LibraryList.PreviewMouseDown += (_, _) => LibraryList.Focus();
         LibraryList.PreviewKeyDown += OnLibraryKeyDown;
+        PreviewKeyDown += OnWindowPreviewKeyDown;
         MainTabs.SelectionChanged += (_, e) =>
         {
             if (e.OriginalSource == MainTabs)
             {
                 if (MainTabs.SelectedItem == LibraryTab) _ = _vm.Library.EnsureLoadedAsync();
-                else if (MainTabs.SelectedItem == PlayerTab && !_vm.Player.HasStorages) _ = _vm.Player.RefreshDevicesAsync(notify: false);
+                else if (MainTabs.SelectedItem == PlayerTab && !_vm.Player.HasStorages) _ = _vm.Player.RefreshDevicesAsync(notify: false, autoScanIfConnected: true);
                 else if (MainTabs.SelectedItem == TagManagerTab) _ = _vm.TagManager.EnsureLoadedAsync();
                 else if (MainTabs.SelectedItem == HealthTab) _ = _vm.Health.EnsureLoadedAsync();
             }
@@ -54,11 +57,87 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (MainTabs.SelectedItem == LibraryTab) _ = _vm.Library.EnsureLoadedAsync();
             else if (MainTabs.SelectedItem == TagManagerTab) _ = _vm.TagManager.EnsureLoadedAsync();
             else if (MainTabs.SelectedItem == HealthTab) _ = _vm.Health.EnsureLoadedAsync();
-            _ = _vm.Player.RefreshDevicesAsync(notify: false);
+            _ = _vm.Player.RefreshDevicesAsync(notify: false, autoScanIfConnected: true);
         };
 
         AddHandler(PreviewDragOverEvent, new DragEventHandler(OnPreviewDragOver), handledEventsToo: true);
         AddHandler(PreviewDropEvent, new DragEventHandler(OnPreviewDrop), handledEventsToo: true);
+    }
+
+    private void OnLibraryCardRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: LibraryItemViewModel item })
+            _vm.Library.Selected = item;
+        // ContextMenu がそのまま開くよう e.Handled は立てない
+    }
+
+    private void OnAlbumTrackRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: AlbumTrackRowViewModel row })
+            _vm.Library.ActiveAlbumTrack = row;
+        // ContextMenu がそのまま開くよう e.Handled は立てない
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        var mods = System.Windows.Input.Keyboard.Modifiers;
+
+        if (e.Key == System.Windows.Input.Key.Escape && mods == System.Windows.Input.ModifierKeys.None && _vm.IsAnyTaskRunning)
+        {
+            _vm.StopAll();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == System.Windows.Input.Key.F5 && mods == System.Windows.Input.ModifierKeys.None)
+        {
+            System.Windows.Input.ICommand? cmd = MainTabs.SelectedItem switch
+            {
+                var t when ReferenceEquals(t, LibraryTab)    => _vm.Library.ReloadCommand,
+                var t when ReferenceEquals(t, OrganizeTab)   => _vm.StartCommand,
+                var t when ReferenceEquals(t, PlayerTab)     => _vm.Player.ScanAndCompareCommand,
+                var t when ReferenceEquals(t, TagManagerTab) => _vm.TagManager.ReloadCommand,
+                var t when ReferenceEquals(t, HealthTab)     => _vm.Health.ReloadCommand,
+                _ => null,
+            };
+            if (cmd != null && cmd.CanExecute(null))
+            {
+                cmd.Execute(null);
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (mods == System.Windows.Input.ModifierKeys.Control && e.Key == System.Windows.Input.Key.S)
+        {
+            System.Windows.Input.ICommand? cmd = MainTabs.SelectedItem switch
+            {
+                var t when ReferenceEquals(t, LibraryTab)  => _vm.Library.SaveTagsCommand,
+                var t when ReferenceEquals(t, OrganizeTab) => _vm.SaveLogCommand,
+                _ => null,
+            };
+            if (cmd != null && cmd.CanExecute(null))
+            {
+                cmd.Execute(null);
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (mods == System.Windows.Input.ModifierKeys.Control && e.Key == System.Windows.Input.Key.E)
+        {
+            System.Windows.Input.ICommand? cmd = MainTabs.SelectedItem switch
+            {
+                var t when ReferenceEquals(t, LibraryTab)  => _vm.Library.ExportCsvCommand,
+                var t when ReferenceEquals(t, OrganizeTab) => _vm.ExportCsvCommand,
+                _ => null,
+            };
+            if (cmd != null && cmd.CanExecute(null))
+            {
+                cmd.Execute(null);
+                e.Handled = true;
+            }
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -75,7 +154,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             int evt = wParam.ToInt32();
             if (evt is DbtDeviceArrival or DbtDeviceRemoveComplete or DbtDevNodesChanged)
             {
-                // USB オーディオプレイヤーの接続・切断をデバウンスして自動再検出
+                // USB オーディオプレイヤーの接続・切断をデバウンスして自動再検出＆照合
                 _deviceRefreshTimer.Stop();
                 _deviceRefreshTimer.Start();
             }
@@ -120,7 +199,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         LogListBox.ScrollIntoView(LogListBox.Items[^1]);
     }
 
-    private const double DefaultLibraryPreviewWidth = 360;
+    private const double DefaultLibraryPreviewWidth = 435;
 
     private static string? DropTarget(DragEventArgs e) =>
         (e.OriginalSource as DependencyObject) is { } src && FindTaggedTextBox(src) is { Tag: string tag } ? tag : null;
@@ -189,12 +268,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             base.OnClosing(e);
             return;
         }
-        if (_vm.IsRunning && !Services.Dialogs.Confirm("処理中です。中断して終了しますか？\n（ここまでの操作は次回起動後も元に戻せます）", "終了の確認", warning: true))
+        if (_vm.IsAnyTaskRunning)
         {
-            e.Cancel = true;
-            return;
+            if (!Services.Dialogs.Confirm("処理（整理・プレイヤー転送・タグ書き込み・解析）を実行中です。\n中断して終了しますか？", "終了の確認", warning: true))
+            {
+                e.Cancel = true;
+                return;
+            }
+            _vm.StopAll();
         }
-        if (_vm.IsRunning && _vm.StopCommand.CanExecute(null)) _vm.StopCommand.Execute(null);
+        else if (_vm.Library.HasUnsavedTagEdits)
+        {
+            if (!Services.Dialogs.Confirm("ライブラリで編集中のタグが未保存です。\n変更を破棄して終了しますか？", "未保存のタグ変更", warning: true))
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
 
         _deviceRefreshTimer.Stop();
         _hwndSource?.RemoveHook(WndProc);

@@ -57,33 +57,60 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
         if (filePaths.Count == 0) return new Dictionary<string, MetadataExtractionResult>(PathUtil.Comparer);
 
         int done = 0;
-        var options = new ParallelOptions
-        {
-            MaxDegreeOfParallelism = Math.Clamp(maxDegreeOfParallelism, 1, 16),
-            CancellationToken = cancellationToken,
-        };
-
-        // 既定の分割（まとめて割り当て）だと、1 ファイルで止まったスレッドに割り当て済みの残りも道連れで止まるので、1 件ずつ配る
-        var partitioner = Partitioner.Create(filePaths, EnumerablePartitionerOptions.NoBuffering);
+        int workers = Math.Clamp(maxDegreeOfParallelism, 1, Math.Min(16, filePaths.Count));
         var timedOut = new ConcurrentBag<string>();
+
+        async Task ProcessQueueAsync(IReadOnlyList<string> queue, bool collectTimeouts, bool reportProgress)
+        {
+            if (queue.Count == 0) return;
+            int nextIndex = -1;
+            int workerCount = Math.Min(workers, queue.Count);
+            var tasks = new Task[workerCount];
+            for (int w = 0; w < workerCount; w++)
+            {
+                tasks[w] = Task.Run(async () =>
+                {
+                    var worker = new DedicatedWorker(_extractOne);
+                    try
+                    {
+                        while (!cancellationToken.IsCancellationRequested)
+                        {
+                            int idx = Interlocked.Increment(ref nextIndex);
+                            if (idx >= queue.Count) break;
+                            var path = queue[idx];
+
+                            var (r, expired) = await ExtractWithWorkerAsync(worker, path, cancellationToken).ConfigureAwait(false);
+                            if (expired)
+                            {
+                                worker.Abandon();
+                                worker = new DedicatedWorker(_extractOne);
+                                if (collectTimeouts) timedOut.Add(path);
+                                else results[path] = r;
+                            }
+                            else
+                            {
+                                results[path] = r;
+                            }
+                            if (reportProgress)
+                                progress?.Report(Interlocked.Increment(ref done));
+                        }
+                    }
+                    finally
+                    {
+                        worker.Dispose();
+                    }
+                }, CancellationToken.None);
+            }
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+
         try
         {
-            await Task.Run(() =>
-            {
-                Parallel.ForEach(partitioner, options, path =>
-                {
-                    var r = ExtractWithTimeout(path, cancellationToken, out bool expired);
-                    if (expired) timedOut.Add(path); // 混み合って遅れただけかもしれないので、あとでもう一度だけ試す
-                    else results[path] = r;
-                    progress?.Report(Interlocked.Increment(ref done));
-                });
+            await ProcessQueueAsync(filePaths, collectTimeouts: true, reportProgress: true).ConfigureAwait(false);
 
-                // 時間切れになったものを、ほかの読み取りが終わって空いた状態でもう一度だけ試す
-                Parallel.ForEach(Partitioner.Create(timedOut.ToList(), EnumerablePartitionerOptions.NoBuffering), options, path =>
-                {
-                    results[path] = ExtractWithTimeout(path, cancellationToken, out _);
-                });
-            }, cancellationToken).ConfigureAwait(false);
+            // 時間切れになったものを、ほかの読み取りが終わって空いた状態でもう一度だけ試す
+            if (!timedOut.IsEmpty && !cancellationToken.IsCancellationRequested)
+                await ProcessQueueAsync(timedOut.ToList(), collectTimeouts: false, reportProgress: false).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -97,23 +124,96 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
     /// 時間内に終わらなければあきらめてエラーとして次へ進む。
     /// 止まった読み取りは中断できないため裏で走り続けるが、結果は使わない。
     /// </summary>
-    private MetadataExtractionResult ExtractWithTimeout(string path, CancellationToken cancellationToken, out bool expired)
+    private async Task<(MetadataExtractionResult Result, bool Expired)> ExtractWithWorkerAsync(
+        DedicatedWorker worker, string path, CancellationToken cancellationToken)
     {
-        expired = false;
-        var task = Task.Factory.StartNew(() => _extractOne(path), CancellationToken.None,
-            TaskCreationOptions.LongRunning, TaskScheduler.Default); // 止まっても共有のスレッドプールを占有しないよう専用スレッドで読む
+        var task = worker.Submit(path);
         try
         {
-            if (task.Wait(_fileTimeout, cancellationToken)) return task.Result;
+            var result = await task.WaitAsync(_fileTimeout, cancellationToken).ConfigureAwait(false);
+            return (result, false);
         }
-        catch (AggregateException ex)
+        catch (TimeoutException)
         {
-            return new MetadataExtractionResult(null, ex.InnerException?.Message ?? ex.Message);
+            _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            return (new MetadataExtractionResult(null,
+                $"{_fileTimeout.TotalSeconds:0} 秒たっても読み取りが終わらないため飛ばしました（ファイルが壊れているか、読み込みが非常に遅い可能性があります）"), true);
         }
-        _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // 後から失敗しても未観測の例外にしない
-        expired = true;
-        return new MetadataExtractionResult(null,
-            $"{_fileTimeout.TotalSeconds:0} 秒たっても読み取りが終わらないため飛ばしました（ファイルが壊れているか、読み込みが非常に遅い可能性があります）");
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (new MetadataExtractionResult(null, ex.Message), false);
+        }
+    }
+
+    /// <summary>
+    /// メタデータ読み取り専用の再利用バックグラウンドスレッド。
+    /// 正常時は 1 スレッドで何万ファイルも処理し、壊れたファイルでハングしたときだけ切り離す。
+    /// </summary>
+    private sealed class DedicatedWorker : IDisposable
+    {
+        private readonly Func<string, MetadataExtractionResult> _extractOne;
+        private readonly AutoResetEvent _workReady = new(false);
+        private string? _path;
+        private TaskCompletionSource<MetadataExtractionResult>? _tcs;
+        private volatile bool _disposed;
+        private volatile bool _abandoned;
+
+        public DedicatedWorker(Func<string, MetadataExtractionResult> extractOne)
+        {
+            _extractOne = extractOne;
+            var thread = new Thread(RunLoop) { IsBackground = true, Name = "MusicExplorer.MetadataWorker" };
+            thread.Start();
+        }
+
+        public Task<MetadataExtractionResult> Submit(string path)
+        {
+            var tcs = new TaskCompletionSource<MetadataExtractionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _path = path;
+            _tcs = tcs;
+            _workReady.Set();
+            return tcs.Task;
+        }
+
+        public void Abandon()
+        {
+            _abandoned = true;
+            _disposed = true;
+        }
+
+        private void RunLoop()
+        {
+            while (!_disposed)
+            {
+                _workReady.WaitOne();
+                if (_disposed) break;
+                var path = _path!;
+                var tcs = _tcs!;
+                try
+                {
+                    tcs.TrySetResult(_extractOne(path));
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+            }
+            if (!_abandoned)
+            {
+                try { _workReady.Dispose(); } catch { }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_abandoned || _disposed) return;
+            _disposed = true;
+            try { _workReady.Set(); } catch { }
+        }
     }
 
     public static MetadataExtractionResult ExtractOne(string path)

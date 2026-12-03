@@ -49,10 +49,12 @@ public sealed class WavPcmSampleDecoder : IAudioSampleDecoder
         if (!filePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || !File.Exists(filePath))
             return false;
 
+        FileStream? fs = null;
+        BinaryReader? br = null;
         try
         {
-            var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var br = new BinaryReader(fs);
+            fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            br = new BinaryReader(fs);
             var riff = new string(br.ReadChars(4));
             if (riff != "RIFF") { br.Dispose(); return false; }
             br.ReadInt32(); // file size
@@ -100,6 +102,8 @@ public sealed class WavPcmSampleDecoder : IAudioSampleDecoder
         }
         catch
         {
+            br?.Dispose();
+            fs?.Dispose();
             return false;
         }
     }
@@ -131,17 +135,27 @@ public sealed class WavPcmSampleDecoder : IAudioSampleDecoder
         {
             if (_remainingBytes <= 0) return 0;
             int bytesPerSample = _bitsPerSample / 8;
-            if (bytesPerSample <= 0) return 0;
+            int ch = Math.Max(1, Channels);
+            int bytesPerFrame = bytesPerSample * ch;
+            if (bytesPerSample <= 0 || bytesPerFrame <= 0) return 0;
 
-            int maxSamples = (int)Math.Min(count, Math.Min(_rawBuf.Length / bytesPerSample, _remainingBytes / bytesPerSample));
-            if (maxSamples <= 0) return 0;
+            // 必ずフレーム単位（チャンネル数の整数倍）で読み取り、チャンネルずれを防ぐ
+            int maxFrames = (int)Math.Min(count / ch, Math.Min(_rawBuf.Length / bytesPerFrame, _remainingBytes / bytesPerFrame));
+            if (maxFrames <= 0) return 0;
 
-            int toRead = maxSamples * bytesPerSample;
-            int read = _fs.Read(_rawBuf, 0, toRead);
-            if (read <= 0) { _remainingBytes = 0; return 0; }
+            int toRead = maxFrames * bytesPerFrame;
+            int read = 0;
+            while (read < toRead)
+            {
+                int n = _fs.Read(_rawBuf, read, toRead - read);
+                if (n <= 0) break;
+                read += n;
+            }
+            if (read < bytesPerFrame) { _remainingBytes = 0; return 0; }
+            int completeBytes = (read / bytesPerFrame) * bytesPerFrame;
             _remainingBytes -= read;
 
-            int samplesRead = read / bytesPerSample;
+            int samplesRead = completeBytes / bytesPerSample;
             for (int i = 0; i < samplesRead; i++)
             {
                 int off = i * bytesPerSample;

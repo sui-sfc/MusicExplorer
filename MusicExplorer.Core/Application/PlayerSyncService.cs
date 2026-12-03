@@ -368,7 +368,9 @@ public sealed class PlayerSyncService
                     if (stagingDir != null)
                     {
                         var staged = Path.Combine(stagingDir, Guid.NewGuid().ToString("N") + "_" + t.FileName);
-                        await sourceStorage.CopyFromDeviceAsync(t.FullPath, staged, verifyCopies: false, cancellationToken).ConfigureAwait(false);
+                        await sourceStorage.CopyFromDeviceAsync(t.FullPath, staged, verifyCopies: effectiveVerify, cancellationToken).ConfigureAwait(false);
+                        if (t.FileSize > 0 && (!File.Exists(staged) || new FileInfo(staged).Length != t.FileSize))
+                            throw new IOException($"プレイヤーからの一時読み込みサイズが一致しません: {t.RelativePath}");
                         localSource = staged;
                     }
 
@@ -685,10 +687,13 @@ public sealed class PlayerSyncService
     {
         var buckets = storages.Select(s =>
         {
-            long usable = s.Info.FreeBytes > reserveFreeBytesPerStorage
-                ? s.Info.FreeBytes - reserveFreeBytesPerStorage
-                : Math.Max(0, s.Info.FreeBytes);
-            return (Storage: s, Usable: usable, List: new List<LibraryTrack>(), Used: 0L);
+            // TotalBytes > 0 のときは実測の空き容量から安全マージンを差し引く（空き 0 や不足時は 0 扱い）
+            // TotalBytes <= 0 && FreeBytes <= 0 は容量情報自体が未取得のストレージとして区別する
+            bool capacityUnknown = s.Info.TotalBytes <= 0 && s.Info.FreeBytes <= 0;
+            long usable = capacityUnknown
+                ? 0L
+                : Math.Max(0L, s.Info.FreeBytes - Math.Max(0L, reserveFreeBytesPerStorage));
+            return (Storage: s, Usable: usable, CapacityUnknown: capacityUnknown, List: new List<LibraryTrack>(), Used: 0L);
         }).ToArray();
 
         if (buckets.Length == 0) return [];
@@ -697,18 +702,24 @@ public sealed class PlayerSyncService
         {
             long sz = Math.Max(0, t.Asset.FileSize);
             int chosen = -1;
+            // 1. 空き容量が確認でき、かつ収まるストレージを優先
             for (int i = 0; i < buckets.Length; i++)
             {
-                if (buckets[i].Usable <= 0 || buckets[i].Used + sz <= buckets[i].Usable)
+                if (!buckets[i].CapacityUnknown && buckets[i].Usable > 0 && buckets[i].Used + sz <= buckets[i].Usable)
                 {
                     chosen = i;
                     break;
                 }
             }
+            // 2. どのストレージにも空き容量情報が全く無い場合のみ、容量不明ストレージへフォールバック
+            if (chosen < 0 && buckets.All(b => b.CapacityUnknown))
+            {
+                chosen = 0;
+            }
             if (chosen >= 0)
             {
                 buckets[chosen].List.Add(t);
-                buckets[chosen] = (buckets[chosen].Storage, buckets[chosen].Usable, buckets[chosen].List, buckets[chosen].Used + sz);
+                buckets[chosen] = (buckets[chosen].Storage, buckets[chosen].Usable, buckets[chosen].CapacityUnknown, buckets[chosen].List, buckets[chosen].Used + sz);
             }
         }
 

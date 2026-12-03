@@ -63,6 +63,8 @@ public sealed class FileSystemDeviceStorage : IDeviceStorage
 
     public DeviceStorageInfo Info { get; }
 
+    internal FileSystemDeviceStorage WithInfo(DeviceStorageInfo info) => new(info, _fileOperator);
+
     public Task<IReadOnlyList<DeviceTrackFile>> ScanTracksAsync(
         IProgress<int>? foundCount = null,
         CancellationToken cancellationToken = default)
@@ -330,6 +332,13 @@ public sealed class RemovableDriveProvider : IDeviceProvider
             || label.Contains("HIBY", StringComparison.OrdinalIgnoreCase)
             || label.Contains("SHANLING", StringComparison.OrdinalIgnoreCase)
             || label.Contains("ASTELL", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("QP1R", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("QP2R", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("QUESTYLE", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("CAYIN", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("IBASSO", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("COWON", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("SONY", StringComparison.OrdinalIgnoreCase)
             || label.Contains("DAP", StringComparison.OrdinalIgnoreCase))
             return DeviceStorageKind.Internal;
 
@@ -363,7 +372,7 @@ public sealed class CompositeDeviceProvider : IDeviceProvider
 
     public async Task<IReadOnlyList<IDeviceStorage>> DiscoverStoragesAsync(CancellationToken cancellationToken = default)
     {
-        var all = new List<IDeviceStorage>();
+        var raw = new List<IDeviceStorage>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var provider in _providers)
         {
@@ -373,12 +382,15 @@ public sealed class CompositeDeviceProvider : IDeviceProvider
                 foreach (var s in found)
                 {
                     if (seen.Add(s.Info.Id))
-                        all.Add(s);
+                        raw.Add(s);
                 }
             }
             catch (OperationCanceledException) { throw; }
             catch { }
         }
+
+        var all = DeduplicateAcrossProviders(raw);
+
         // 内蔵 → microSD → USB → 手動登録の順に並べる
         all.Sort((a, b) =>
         {
@@ -386,5 +398,145 @@ public sealed class CompositeDeviceProvider : IDeviceProvider
             return cmp != 0 ? cmp : string.Compare(a.Info.DisplayLabel, b.Info.DisplayLabel, StringComparison.OrdinalIgnoreCase);
         });
         return all;
+    }
+
+    /// <summary>
+    /// QP1R などの DAP や WPD ラップ済み USB-MSC 機器が「MTP」と「リムーバブルドライブ」の両方で検出されたとき、
+    /// 同一物理ボリュームを 1 対 1 で名寄せし、高速・安定な FileSystem 側を優先して重複を排除する。
+    /// </summary>
+    internal static List<IDeviceStorage> DeduplicateAcrossProviders(IReadOnlyList<IDeviceStorage> storages)
+    {
+        var fsList = storages.Where(s => s.Info.Connection == DeviceConnectionKind.FileSystem).ToList();
+        var mtpList = storages.Where(s => s.Info.Connection == DeviceConnectionKind.Mtp).ToList();
+        if (fsList.Count == 0 || mtpList.Count == 0)
+            return [.. storages];
+
+        var matchedFsIndices = new HashSet<int>();
+        var result = new List<IDeviceStorage>(storages.Count);
+
+        // FileSystem 側をベースに追加しつつ、一致する MTP エントリを 1 対 1 で除外する
+        var enrichedFs = fsList.ToArray();
+        var remainingMtp = new List<IDeviceStorage>();
+
+        foreach (var mtp in mtpList)
+        {
+            int matchIdx = FindMatchingFileSystemStorage(mtp.Info, enrichedFs, matchedFsIndices);
+            if (matchIdx >= 0)
+            {
+                matchedFsIndices.Add(matchIdx);
+                // FileSystem 側が単なるドライブレター名だった場合、MTP 側の機器名・種別を引き継いで見やすくする
+                enrichedFs[matchIdx] = EnrichFileSystemWithMtpMetadata(enrichedFs[matchIdx], mtp.Info);
+            }
+            else
+            {
+                remainingMtp.Add(mtp);
+            }
+        }
+
+        result.AddRange(enrichedFs);
+        result.AddRange(remainingMtp);
+        return result;
+    }
+
+    private static int FindMatchingFileSystemStorage(
+        DeviceStorageInfo mtp,
+        IDeviceStorage[] fsList,
+        HashSet<int> alreadyMatched)
+    {
+        var mtpDrive = TryExtractDriveLetter(mtp.RootPath)
+                    ?? TryExtractDriveLetter(mtp.StorageName)
+                    ?? TryExtractDriveLetter(mtp.DeviceName);
+
+        // 1. ドライブレター一致（最も確実）
+        if (mtpDrive.HasValue)
+        {
+            for (int i = 0; i < fsList.Length; i++)
+            {
+                if (alreadyMatched.Contains(i) || fsList[i].Info.Kind == DeviceStorageKind.CustomFolder) continue;
+                var fsDrive = TryExtractDriveLetter(fsList[i].Info.RootPath);
+                if (fsDrive.HasValue && fsDrive.Value == mtpDrive.Value)
+                    return i;
+            }
+        }
+
+        // 2. 総容量・空き容量の物理ボリューム一致（1 対 1 でペアリングするため同一容量の空 SD カード 2 枚でも潰れない）
+        if (mtp.TotalBytes > 0)
+        {
+            int bestIdx = -1;
+            long bestDiff = long.MaxValue;
+            for (int i = 0; i < fsList.Length; i++)
+            {
+                if (alreadyMatched.Contains(i)) continue;
+                var fs = fsList[i].Info;
+                if (fs.Kind == DeviceStorageKind.CustomFolder || fs.TotalBytes <= 0) continue;
+
+                long totalTolerance = Math.Max(4L * 1024 * 1024, fs.TotalBytes / 200); // 4MB または 0.5%
+                long totalDiff = Math.Abs(mtp.TotalBytes - fs.TotalBytes);
+                if (totalDiff > totalTolerance) continue;
+
+                long freeDiff = Math.Abs(mtp.FreeBytes - fs.FreeBytes);
+                if (freeDiff > 16L * 1024 * 1024) continue; // 16MB 以内
+
+                long score = totalDiff + freeDiff;
+                if (score < bestDiff)
+                {
+                    bestDiff = score;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx >= 0) return bestIdx;
+        }
+
+        return -1;
+    }
+
+    private static IDeviceStorage EnrichFileSystemWithMtpMetadata(IDeviceStorage fsStorage, DeviceStorageInfo mtp)
+    {
+        if (fsStorage is not FileSystemDeviceStorage fsImpl) return fsStorage;
+
+        var fs = fsStorage.Info;
+        var fsDrive = TryExtractDriveLetter(fs.RootPath);
+        bool fsNameIsGeneric = fsDrive.HasValue
+            && (fs.DeviceName.StartsWith($"{fsDrive.Value}:", StringComparison.OrdinalIgnoreCase)
+                || fs.DeviceName.Contains("リムーバブル", StringComparison.OrdinalIgnoreCase));
+
+        var newDeviceName = fsNameIsGeneric && !string.IsNullOrWhiteSpace(mtp.DeviceName)
+            ? (fsDrive.HasValue ? $"{mtp.DeviceName} ({fsDrive.Value}:)" : mtp.DeviceName)
+            : fs.DeviceName;
+
+        var newKind = fs.Kind == DeviceStorageKind.RemovableDrive && mtp.Kind is DeviceStorageKind.Internal or DeviceStorageKind.MicroSd
+            ? mtp.Kind
+            : fs.Kind;
+
+        var newBadge = newKind != fs.Kind
+            ? (newKind == DeviceStorageKind.Internal ? "内蔵" : "microSD")
+            : fs.DisplayLabel;
+
+        if (newDeviceName == fs.DeviceName && newKind == fs.Kind && newBadge == fs.DisplayLabel)
+            return fsStorage;
+
+        var updated = fs with
+        {
+            DeviceName = newDeviceName,
+            Kind = newKind,
+            DisplayLabel = newBadge,
+        };
+        return fsImpl.WithInfo(updated);
+    }
+
+    internal static char? TryExtractDriveLetter(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var s = text.Trim().TrimStart('\\');
+        if (s.Length >= 2 && char.IsLetter(s[0]) && s[1] == ':' && (s.Length == 2 || s[2] is '\\' or '/'))
+            return char.ToUpperInvariant(s[0]);
+
+        // "(E:)" のような表記も検出
+        for (int i = 0; i + 3 < s.Length; i++)
+        {
+            if (s[i] == '(' && char.IsLetter(s[i + 1]) && s[i + 2] == ':' && s[i + 3] == ')')
+                return char.ToUpperInvariant(s[i + 1]);
+        }
+        return null;
     }
 }

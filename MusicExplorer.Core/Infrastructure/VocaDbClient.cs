@@ -37,7 +37,9 @@ public sealed class VocaDbClient : IMusicMetadataClient
 
         var url = $"{BaseUrl}albums?query={Uri.EscapeDataString(query)}&maxResults=10&lang=Japanese&fields=MainPicture&nameMatchMode=Auto";
         using var resp = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode) return [];
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return [];
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"VocaDB API エラー (HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase})");
         var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         return ParseSearchResponse(json);
     }
@@ -49,7 +51,9 @@ public sealed class VocaDbClient : IMusicMetadataClient
         if (string.IsNullOrWhiteSpace(externalId)) return null;
         var url = $"{BaseUrl}albums/{Uri.EscapeDataString(externalId.Trim())}?fields=Artists,Tracks,MainPicture&songFields=Artists&lang=Japanese";
         using var resp = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode) return null;
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"VocaDB API エラー (HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase})");
         var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         return ParseDetailResponse(json);
     }

@@ -83,17 +83,42 @@ public sealed partial class Normalizer : INormalizer
         {
             if (custom.TryGetValue(name, out var exact)) return exact.Trim();
             foreach (var (key, value) in customByLength)
-                if (name.Contains(key, StringComparison.OrdinalIgnoreCase)) return value.Trim();
+                if (ContainsAtWordBoundary(name, key)) return value.Trim();
         }
 
         if (builtin != null && builtin.TryGetValue(name, out var bExact)) return bExact;
         if (builtinByLength != null)
         {
             foreach (var (key, value) in builtinByLength)
-                if (name.Contains(key, StringComparison.OrdinalIgnoreCase)) return value;
+                if (ContainsAtWordBoundary(name, key)) return value;
         }
         return null;
     }
+
+    /// <summary>
+    /// 部分一致を判定する。キーの両端が ASCII 英数字のときは単語境界を要求し、
+    /// "Post-Rock" が "OST" に誤一致するような誤爆を防ぐ。
+    /// </summary>
+    private static bool ContainsAtWordBoundary(string text, string key)
+    {
+        if (string.IsNullOrEmpty(key) || key.Length > text.Length) return false;
+        bool checkStart = IsAsciiAlphaNum(key[0]);
+        bool checkEnd = IsAsciiAlphaNum(key[^1]);
+
+        int index = 0;
+        while ((index = text.IndexOf(key, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            bool startOk = !checkStart || index == 0 || !IsAsciiAlphaNum(text[index - 1]);
+            int after = index + key.Length;
+            bool endOk = !checkEnd || after >= text.Length || !IsAsciiAlphaNum(text[after]);
+            if (startOk && endOk) return true;
+            index++;
+        }
+        return false;
+    }
+
+    private static bool IsAsciiAlphaNum(char c) =>
+        (c is >= 'A' and <= 'Z') || (c is >= 'a' and <= 'z') || (c is >= '0' and <= '9');
 
     /// <summary>
     /// 音楽フォルダ・ファイル名ではスペースを残す文化（"Miles Davis", "01 - So What"）が一般的なため、

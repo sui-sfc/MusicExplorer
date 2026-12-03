@@ -180,14 +180,20 @@ public sealed partial class LibraryService
                 cancellationToken);
         }, cancellationToken);
 
-    /// <summary>トラックの歌詞テキストを読み込む（外部 .lrc/.txt を優先し、なければ埋め込み歌詞を読む）</summary>
+    private static readonly Lazy<System.Text.Encoding> ShiftJisEncoding = new(() =>
+    {
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        return System.Text.Encoding.GetEncoding(932);
+    });
+
+    /// <summary>トラックの歌詞テキストを読み込む（外部 .lrc/.txt を優先し、なければ埋め込み歌詞を読む。Shift-JIS 自動対応）</summary>
     public (string? Text, string SourceLabel) LoadLyricsText(LibraryTrack track)
     {
         if (track.LyricsFilePath != null && File.Exists(track.LyricsFilePath))
         {
             try
             {
-                return (File.ReadAllText(track.LyricsFilePath), Path.GetFileName(track.LyricsFilePath));
+                return (ReadTextWithJapaneseFallback(track.LyricsFilePath), Path.GetFileName(track.LyricsFilePath));
             }
             catch { }
         }
@@ -198,6 +204,27 @@ public sealed partial class LibraryService
                 return (extracted.Text, extracted.IsSynced ? "埋め込み同期歌詞" : "埋め込み歌詞");
         }
         return (null, string.Empty);
+    }
+
+    internal static string ReadTextWithJapaneseFallback(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return System.Text.Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return System.Text.Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return System.Text.Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+
+        try
+        {
+            var strictUtf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            return strictUtf8.GetString(bytes);
+        }
+        catch
+        {
+            return ShiftJisEncoding.Value.GetString(bytes);
+        }
     }
 
     internal static string? FindBestCoverInDirectory(IEnumerable<string> files)

@@ -49,7 +49,9 @@ public sealed class TagSnapshot
     public string? CatalogNumber { get; set; }
     public string? Grouping      { get; set; }
     public string? ReplayGainTrackGain { get; set; }
+    public string? ReplayGainTrackPeak { get; set; }
     public string? ReplayGainAlbumGain { get; set; }
+    public string? ReplayGainAlbumPeak { get; set; }
 }
 
 /// <summary>1 回のバッチタグ変更の実行結果</summary>
@@ -206,3 +208,123 @@ public sealed record LyricsDownloadBatchResult(
     int NotFound,
     int Failed,
     IReadOnlyList<LyricsDownloadItemResult> Items);
+
+/// <summary>タグテーブル内の 1 セルの表示・差分状態</summary>
+public enum TagCellState
+{
+    /// <summary>既存タグなし・取得値なし（未登録）</summary>
+    Empty,
+    /// <summary>既存タグが登録済み（変更なし／取得値と一致）</summary>
+    Existing,
+    /// <summary>空欄に対してオンライン／貼付から新規取得（書き込み対象）</summary>
+    FetchedNew,
+    /// <summary>既存タグを取得値で上書き予定（書き込み対象）</summary>
+    FetchedOverwrite,
+    /// <summary>既存タグあり・取得値は別の値だが「空欄のみ補完」のため既存を保持</summary>
+    FetchedKeptExisting,
+    /// <summary>テーブル上でユーザーが直接編集済み（書き込み対象）</summary>
+    Edited,
+}
+
+/// <summary>1 セルの既存値・取得値・手動編集値を統合した評価結果</summary>
+public sealed record TagCellEvaluation(
+    TagCellState State,
+    string DisplayValue,
+    string? PreviousValue,
+    string? PendingCandidateValue,
+    string? PatchValue,
+    bool WillWrite);
+
+/// <summary>既存タグ・オンライン取得値・手動編集値からセルの視覚状態と書き込み値を判定する</summary>
+public static class TagCellEvaluator
+{
+    public static TagCellEvaluation Evaluate(
+        string? existingValue,
+        string? fetchedValue,
+        string? manualValue,
+        bool hasManualEdit,
+        bool onlyFillEmpty)
+    {
+        var existing = existingValue?.Trim() ?? string.Empty;
+        var fetched  = fetchedValue?.Trim()  ?? string.Empty;
+        var manual   = manualValue?.Trim()   ?? string.Empty;
+
+        if (hasManualEdit)
+        {
+            if (string.Equals(manual, existing, StringComparison.Ordinal))
+            {
+                // 手動で既存値と同じ状態へ戻した場合は変更なし扱い（別候補があれば候補表示を残す）
+                bool hasDifferentFetched = fetched.Length > 0 && !string.Equals(fetched, existing, StringComparison.Ordinal);
+                return new TagCellEvaluation(
+                    State: hasDifferentFetched ? TagCellState.FetchedKeptExisting
+                         : existing.Length > 0 ? TagCellState.Existing
+                         : TagCellState.Empty,
+                    DisplayValue: existing,
+                    PreviousValue: null,
+                    PendingCandidateValue: hasDifferentFetched ? fetched : null,
+                    PatchValue: null,
+                    WillWrite: false);
+            }
+
+            return new TagCellEvaluation(
+                State: TagCellState.Edited,
+                DisplayValue: manual,
+                PreviousValue: existing.Length > 0 ? existing : null,
+                PendingCandidateValue: fetched.Length > 0 && !string.Equals(fetched, manual, StringComparison.Ordinal) ? fetched : null,
+                PatchValue: manual,
+                WillWrite: true);
+        }
+
+        if (fetched.Length > 0)
+        {
+            if (existing.Length == 0)
+            {
+                return new TagCellEvaluation(
+                    State: TagCellState.FetchedNew,
+                    DisplayValue: fetched,
+                    PreviousValue: null,
+                    PendingCandidateValue: null,
+                    PatchValue: fetched,
+                    WillWrite: true);
+            }
+
+            if (string.Equals(existing, fetched, StringComparison.Ordinal))
+            {
+                return new TagCellEvaluation(
+                    State: TagCellState.Existing,
+                    DisplayValue: existing,
+                    PreviousValue: null,
+                    PendingCandidateValue: null,
+                    PatchValue: null,
+                    WillWrite: false);
+            }
+
+            if (onlyFillEmpty)
+            {
+                return new TagCellEvaluation(
+                    State: TagCellState.FetchedKeptExisting,
+                    DisplayValue: existing,
+                    PreviousValue: null,
+                    PendingCandidateValue: fetched,
+                    PatchValue: null,
+                    WillWrite: false);
+            }
+
+            return new TagCellEvaluation(
+                State: TagCellState.FetchedOverwrite,
+                DisplayValue: fetched,
+                PreviousValue: existing,
+                PendingCandidateValue: null,
+                PatchValue: fetched,
+                WillWrite: true);
+        }
+
+        return new TagCellEvaluation(
+            State: existing.Length > 0 ? TagCellState.Existing : TagCellState.Empty,
+            DisplayValue: existing,
+            PreviousValue: null,
+            PendingCandidateValue: null,
+            PatchValue: null,
+            WillWrite: false);
+    }
+}

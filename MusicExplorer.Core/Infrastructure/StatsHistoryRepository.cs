@@ -209,7 +209,8 @@ public sealed class StatsHistoryRepository : IDisposable
             cmd.CommandText = """
                 SELECT ArtistName, SUM(Count) AS Total
                 FROM RunArtistStats a JOIN RunHistory h ON h.Id = a.RunId
-                WHERE h.Mode IS NULL OR h.Mode <> 'DryRun'
+                WHERE (h.Mode IS NULL OR h.Mode <> 'DryRun')
+                  AND h.UndoneAt IS NULL
                 GROUP BY ArtistName ORDER BY Total DESC LIMIT @T
                 """;
             cmd.Parameters.AddWithValue("@T", top);

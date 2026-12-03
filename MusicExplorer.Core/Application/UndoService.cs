@@ -87,7 +87,11 @@ public sealed class UndoService
                 }
             }
 
-            _history.MarkUndone(runId, DateTime.Now);
+            if (restored > 0 || failed == 0)
+                _history.MarkUndone(runId, DateTime.Now);
+            else
+                log.Add(LogEntry.Warn("すべての取り消しが失敗したため、ロック解除後に再度「元に戻す」を実行できます。"));
+
             log.Add(LogEntry.Info($"取り消し完了: 復元 {restored} / スキップ {skipped} / 失敗 {failed}"));
             return new UndoResult(restored, skipped, failed, log);
         }, cancellationToken);

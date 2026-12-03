@@ -31,7 +31,10 @@ public sealed class MainViewModel : ViewModelBase
 
     private CancellationTokenSource? _cts;
     private readonly Stopwatch _runTimer = new();
+    private readonly Stopwatch _phaseTimer = new();
+    private RunPhase? _lastPhase;
     private OrganizeResult? _lastResult;
+    private readonly HashSet<string> _preferredDuplicateKeepPaths = new(PathUtil.Comparer);
 
     // バッチログ追記（UI スレッド負荷軽減）
     private readonly object _logBufferLock = new();
@@ -70,6 +73,7 @@ public sealed class MainViewModel : ViewModelBase
     private bool _useNoMetadataFolder;
     private string _noMetadataFolderName = "_Untagged";
     private bool _verboseLog;
+    private bool _isDarkTheme;
 
     // 実行状態・進捗
     private bool _isRunning;
@@ -84,6 +88,12 @@ public sealed class MainViewModel : ViewModelBase
     private string _statusMessage = string.Empty;
     private string _lastRunText = string.Empty;
     private TaskbarItemProgressState _taskbarState = TaskbarItemProgressState.None;
+
+    // 他タブの進捗（全タブ共通アクティビティバー用）
+    private string? _externalActivityMessage;
+    private double _externalActivityValue;
+    private double _externalActivityTotal = 1;
+    private bool _externalActivityIndeterminate;
 
     // 集計バー
     private int _summaryScanned, _summaryProcessed, _summarySkipped, _summaryDuplicates, _summaryFiltered, _summaryErrors;
@@ -100,8 +110,10 @@ public sealed class MainViewModel : ViewModelBase
     private string _playerBannerText = string.Empty;
 
     public event EventHandler? LogAppended;
+    public event EventHandler? OpenOrganizeTabRequested;
     public event EventHandler? OpenPlayerTabRequested;
     public event EventHandler? OpenTagManagerTabRequested;
+    public event EventHandler<bool>? ThemeChanged;
 
     public MainViewModel(
         IOrganizeUseCase useCase,
@@ -145,7 +157,9 @@ public sealed class MainViewModel : ViewModelBase
             getFolderTemplate: () => FolderTemplate.Trim(),
             getVerifyCopies: () => VerifyCopies,
             setInputDirectory: dir => InputDirectory = dir,
-            appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
+            appendLogs: AppendLogsSafe,
+            reportActivity: ReportExternalActivity,
+            canStartExclusive: CanStartExclusiveOperation);
 
         TagManager = new TagManagerViewModel(
             libraryService,
@@ -156,15 +170,9 @@ public sealed class MainViewModel : ViewModelBase
             vocaDbClient,
             lrclibClient,
             reloadLibraryCallback: () => Library.ReloadAsync(),
-            appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
-
-        // ライブラリで選んだ曲・アルバムのタグ編集と、「タグ整備で開く」
-        Library.EnableTagEditing(metadataEnrichmentService, () => { TagManager.MarkDirty(); return Task.CompletedTask; });
-        Library.OpenInTagManagerRequested += async (_, tracks) =>
-        {
-            OpenTagManagerTabRequested?.Invoke(this, EventArgs.Empty);
-            await TagManager.FocusTracksAsync(tracks);
-        };
+            appendLogs: AppendLogsSafe,
+            reportActivity: ReportExternalActivity,
+            canStartExclusive: CanStartExclusiveOperation);
 
         Health = new LibraryHealthViewModel(
             libraryService,
@@ -174,7 +182,41 @@ public sealed class MainViewModel : ViewModelBase
             replayGainAnalyzer,
             getTrashDirectory: () => TrashDirectory.Trim(),
             reloadLibraryCallback: () => Library.ReloadAsync(),
-            appendLogs: entries => { Logs.AddRange(entries); LogAppended?.Invoke(this, EventArgs.Empty); });
+            appendLogs: AppendLogsSafe,
+            reportActivity: ReportExternalActivity,
+            canStartExclusive: CanStartExclusiveOperation,
+            notifyTagHistoryChanged: () =>
+            {
+                TagManager.MarkDirty();
+                TagManager.NotifyTagHistoryChanged();
+            });
+
+        // ライブラリを中心とした動線ハブを接続
+        Library.EnableTagEditing(metadataEnrichmentService, () =>
+        {
+            TagManager.MarkDirty();
+            Health.MarkDirty();
+            TagManager.NotifyTagHistoryChanged();
+            return Task.CompletedTask;
+        });
+        Library.ConnectHub(
+            player: Player,
+            importFolderCallback: ScanFolderToLibraryAsync,
+            openOrganizeTabCallback: () => OpenOrganizeTabRequested?.Invoke(this, EventArgs.Empty),
+            openPlayerTabCallback: () => OpenPlayerTabRequested?.Invoke(this, EventArgs.Empty),
+            undoTagEditCallback: () => TagManager.UndoLastTagBatchAsync(),
+            canUndoTagEdit: () => !IsAnyTaskRunning && TagManager.CanUndoTagEdit,
+            canStartExclusive: CanStartExclusiveOperation);
+        Library.OpenInTagManagerRequested += async (_, tracks) =>
+        {
+            OpenTagManagerTabRequested?.Invoke(this, EventArgs.Empty);
+            await TagManager.FocusTracksAsync(tracks);
+        };
+
+        Player.BusyChanged     += (_, _) => NotifyTaskStateChanged();
+        TagManager.BusyChanged += (_, _) => NotifyTaskStateChanged();
+        Health.BusyChanged     += (_, _) => NotifyTaskStateChanged();
+        TagManager.TagHistoryChanged += (_, _) => Library.NotifyTagHistoryChanged();
 
         Player.ComparisonUpdated += (_, summary) => OnPlayerComparisonUpdated(summary);
         Player.DevicesChanged += (_, names) =>
@@ -188,15 +230,18 @@ public sealed class MainViewModel : ViewModelBase
         AssetsView = CollectionViewSource.GetDefaultView(Assets);
         AssetsView.Filter = FilterAsset;
 
-        StartCommand                = new AsyncRelayCommand(StartAsync, () => !IsRunning);
+        StartCommand                = new AsyncRelayCommand(StartAsync, () => !IsAnyTaskRunning);
         StopCommand                 = new RelayCommand(Stop, () => IsRunning);
+        StopAnyCommand              = new RelayCommand(StopAll, () => IsAnyTaskRunning);
+        ToggleThemeCommand          = new RelayCommand(ToggleTheme);
         UndoLastRunCommand          = new AsyncRelayCommand(UndoLastRunAsync, CanUndoLastRun);
-        UndoRunCommand              = new AsyncRelayCommand(UndoSpecificRunAsync, p => !IsRunning && p is RunHistoryItem { CanUndo: true });
+        UndoRunCommand              = new AsyncRelayCommand(UndoSpecificRunAsync, p => !IsAnyTaskRunning && p is RunHistoryItem { CanUndo: true });
         BrowseInputCommand          = new RelayCommand(() => { if (Dialogs.PickFolder("整理する音楽フォルダを選択", InputDirectory) is { } d) InputDirectory = d; });
         BrowseOutputCommand         = new RelayCommand(() => { if (Dialogs.PickFolder("保存先フォルダを選択", OutputDirectory) is { } d) OutputDirectory = d; });
         BrowseTrashCommand          = new RelayCommand(() => { if (Dialogs.PickFolder("重複の退避先フォルダを選択", TrashDirectory) is { } d) TrashDirectory = d; });
         OpenInputCommand            = new RelayCommand(() => Shell.OpenFolder(InputDirectory), () => Directory.Exists(InputDirectory));
         OpenOutputCommand           = new RelayCommand(() => Shell.OpenFolder(OutputDirectory), () => Directory.Exists(OutputDirectory));
+        OpenTrashCommand            = new RelayCommand(() => Shell.OpenFolder(TrashDirectory), () => Directory.Exists(TrashDirectory));
         ClearFilterCommand          = new RelayCommand(ClearOrganizeFilter);
         OpenMappingsCommand         = new RelayCommand(OpenMappings);
         OpenDataFolderCommand       = new RelayCommand(() => { AppPaths.EnsureCreated(); Shell.OpenFolder(AppPaths.DataDirectory); });
@@ -276,6 +321,8 @@ public sealed class MainViewModel : ViewModelBase
     // コマンド
     public ICommand StartCommand { get; }
     public ICommand StopCommand { get; }
+    public ICommand StopAnyCommand { get; }
+    public ICommand ToggleThemeCommand { get; }
     public ICommand UndoLastRunCommand { get; }
     public ICommand UndoRunCommand { get; }
     public ICommand BrowseInputCommand { get; }
@@ -283,6 +330,7 @@ public sealed class MainViewModel : ViewModelBase
     public ICommand BrowseTrashCommand { get; }
     public ICommand OpenInputCommand { get; }
     public ICommand OpenOutputCommand { get; }
+    public ICommand OpenTrashCommand { get; }
     public ICommand ClearFilterCommand { get; }
     public ICommand OpenMappingsCommand { get; }
     public ICommand OpenDataFolderCommand { get; }
@@ -299,20 +347,68 @@ public sealed class MainViewModel : ViewModelBase
     public ICommand RecycleDuplicateCommand { get; }
     public ICommand RecycleAllDuplicatesCommand { get; }
 
+    // テーマ切替
+    public bool IsDarkTheme
+    {
+        get => _isDarkTheme;
+        private set
+        {
+            if (SetField(ref _isDarkTheme, value))
+                OnPropertyChanged(nameof(ThemeButtonText));
+        }
+    }
+    public string ThemeButtonText => IsDarkTheme ? "ライト表示" : "ダーク表示";
+
+    // 全タブ共通アクティビティバー
+    public bool IsAnyTaskRunning => IsRunning || Player.IsBusy || TagManager.IsBusy || Health.IsBusy || Library.IsSavingTags;
+    public bool ShowActivityBar => IsRunning || !string.IsNullOrEmpty(_externalActivityMessage);
+    public string ActivityMessage => IsRunning
+        ? (string.IsNullOrEmpty(CurrentFile) ? ProgressMessage : $"{ProgressMessage}  —  {CurrentFile}")
+        : (_externalActivityMessage ?? string.Empty);
+    public double ActivityProgressValue => IsRunning ? ProgressValue : _externalActivityValue;
+    public double ActivityProgressTotal => IsRunning ? (ProgressTotal > 0 ? ProgressTotal : 1) : (_externalActivityTotal > 0 ? _externalActivityTotal : 1);
+    public bool ActivityIsIndeterminate => IsRunning ? IsIndeterminate : _externalActivityIndeterminate;
+    public string ActivityPercentText => ActivityIsIndeterminate
+        ? string.Empty
+        : $"{Math.Clamp(ActivityProgressValue / ActivityProgressTotal, 0, 1) * 100:F0}%";
+
     // 設定プロパティ
     public string InputDirectory { get => _inputDirectory; set { if (SetField(ref _inputDirectory, value)) CommandManager.InvalidateRequerySuggested(); } }
     public string OutputDirectory { get => _outputDirectory; set { if (SetField(ref _outputDirectory, value)) { OnPropertyChanged(nameof(TemplatePreview)); CommandManager.InvalidateRequerySuggested(); } } }
-    public string TrashDirectory { get => _trashDirectory; set => SetField(ref _trashDirectory, value); }
+    public string TrashDirectory { get => _trashDirectory; set { if (SetField(ref _trashDirectory, value)) CommandManager.InvalidateRequerySuggested(); } }
     public string FolderTemplate { get => _folderTemplate; set { if (SetField(ref _folderTemplate, value)) OnPropertiesChanged(nameof(TemplatePreview), nameof(TemplateProblem)); } }
     public string FileNameTemplate { get => _fileNameTemplate; set { if (SetField(ref _fileNameTemplate, value)) OnPropertiesChanged(nameof(TemplatePreview), nameof(TemplateProblem)); } }
     public OperationMode OperationMode { get => _operationMode; set { if (SetField(ref _operationMode, value)) OnPropertyChanged(nameof(StartButtonText)); } }
     public int MaxParallelism { get => _maxParallelism; set => SetField(ref _maxParallelism, Math.Clamp(value, 1, 16)); }
 
-    public string FilterStartYearText { get => _filterStartYearText; set { if (SetField(ref _filterStartYearText, value)) OnPropertyChanged(nameof(HasOrganizeFilter)); } }
-    public string FilterEndYearText   { get => _filterEndYearText;   set { if (SetField(ref _filterEndYearText, value)) OnPropertyChanged(nameof(HasOrganizeFilter)); } }
+    public string FilterStartYearText { get => _filterStartYearText; set { if (SetField(ref _filterStartYearText, value)) OnPropertiesChanged(nameof(HasOrganizeFilter), nameof(OrganizeYearFilterError)); } }
+    public string FilterEndYearText   { get => _filterEndYearText;   set { if (SetField(ref _filterEndYearText, value)) OnPropertiesChanged(nameof(HasOrganizeFilter), nameof(OrganizeYearFilterError)); } }
     public AudioQualityFilter QualityFilter { get => _qualityFilter; set { if (SetField(ref _qualityFilter, value)) OnPropertyChanged(nameof(HasOrganizeFilter)); } }
     public int MinRating { get => _minRating; set { if (SetField(ref _minRating, value)) OnPropertyChanged(nameof(HasOrganizeFilter)); } }
     public bool HasOrganizeFilter => !string.IsNullOrWhiteSpace(_filterStartYearText) || !string.IsNullOrWhiteSpace(_filterEndYearText) || _qualityFilter != AudioQualityFilter.All || _minRating > 0;
+
+    public string OrganizeYearFilterError
+    {
+        get
+        {
+            int? from = null, to = null;
+            if (!string.IsNullOrWhiteSpace(_filterStartYearText))
+            {
+                if (!int.TryParse(_filterStartYearText.Trim(), out var y) || y < 1000 || y > 9999)
+                    return "開始年は 4 桁の西暦（例: 2020）で入力してください";
+                from = y;
+            }
+            if (!string.IsNullOrWhiteSpace(_filterEndYearText))
+            {
+                if (!int.TryParse(_filterEndYearText.Trim(), out var y) || y < 1000 || y > 9999)
+                    return "終了年は 4 桁の西暦（例: 2025）で入力してください";
+                to = y;
+            }
+            if (from.HasValue && to.HasValue && from.Value > to.Value)
+                return "開始年が終了年より後になっています";
+            return string.Empty;
+        }
+    }
 
     // オーディオマニア向けオプションプロパティ
     public bool IncludeLyricsSidecars    { get => _includeLyricsSidecars;    set => SetField(ref _includeLyricsSidecars, value); }
@@ -336,7 +432,14 @@ public sealed class MainViewModel : ViewModelBase
     public bool IsRunning
     {
         get => _isRunning;
-        private set { if (SetField(ref _isRunning, value)) { OnPropertyChanged(nameof(IsIdle)); CommandManager.InvalidateRequerySuggested(); } }
+        private set
+        {
+            if (SetField(ref _isRunning, value))
+            {
+                OnPropertyChanged(nameof(IsIdle));
+                NotifyTaskStateChanged();
+            }
+        }
     }
     public bool IsIdle => !IsRunning;
 
@@ -463,37 +566,145 @@ public sealed class MainViewModel : ViewModelBase
 
     public AppSettings BuildSettings() => new()
     {
-        InputDirectory           = InputDirectory.Trim(),
-        OutputDirectory          = OutputDirectory.Trim(),
-        TrashDirectory           = TrashDirectory.Trim(),
-        FolderTemplate           = FolderTemplate.Trim(),
-        FileNameTemplate         = FileNameTemplate.Trim(),
-        Mode                     = OperationMode,
-        MaxDegreeOfParallelism   = MaxParallelism,
-        FilterStartYear          = int.TryParse(FilterStartYearText.Trim(), out var ys) ? ys : null,
-        FilterEndYear            = int.TryParse(FilterEndYearText.Trim(), out var ye) ? ye : null,
-        QualityFilter            = QualityFilter,
-        MinRating                = MinRating,
-        IncludeLyricsSidecars    = IncludeLyricsSidecars,
-        ExportEmbeddedLyrics     = ExportEmbeddedLyrics,
-        IncludeAlbumCompanions   = IncludeAlbumCompanions,
-        IncludeAllFolderImages   = IncludeAllFolderImages,
-        ExportEmbeddedCoverArt   = ExportEmbeddedCoverArt,
-        StandardizeCoverFileName = StandardizeCoverFileName,
-        CoverArtBaseName         = CoverArtBaseName.Trim(),
-        VerifyCopies             = VerifyCopies,
-        DetectDuplicates         = DetectDuplicates,
-        UseMetadataCache         = UseMetadataCache,
-        CleanEmptySourceFolders  = CleanEmptySourceFolders,
-        AllowInPlaceMove         = AllowInPlaceMove,
-        FastDirectMove           = FastDirectMove,
-        NoMetadataFolderName     = UseNoMetadataFolder ? NoMetadataFolderName.Trim() : string.Empty,
-        VerboseLog               = VerboseLog,
+        InputDirectory              = InputDirectory.Trim(),
+        OutputDirectory             = OutputDirectory.Trim(),
+        TrashDirectory              = TrashDirectory.Trim(),
+        FolderTemplate              = FolderTemplate.Trim(),
+        FileNameTemplate            = FileNameTemplate.Trim(),
+        Mode                        = OperationMode,
+        MaxDegreeOfParallelism      = MaxParallelism,
+        FilterStartYear             = int.TryParse(FilterStartYearText.Trim(), out var ys) && ys is >= 1000 and <= 9999 ? ys : null,
+        FilterEndYear               = int.TryParse(FilterEndYearText.Trim(), out var ye) && ye is >= 1000 and <= 9999 ? ye : null,
+        QualityFilter               = QualityFilter,
+        MinRating                   = MinRating,
+        IncludeLyricsSidecars       = IncludeLyricsSidecars,
+        ExportEmbeddedLyrics        = ExportEmbeddedLyrics,
+        IncludeAlbumCompanions      = IncludeAlbumCompanions,
+        IncludeAllFolderImages      = IncludeAllFolderImages,
+        ExportEmbeddedCoverArt      = ExportEmbeddedCoverArt,
+        StandardizeCoverFileName    = StandardizeCoverFileName,
+        CoverArtBaseName            = CoverArtBaseName.Trim(),
+        VerifyCopies                = VerifyCopies,
+        DetectDuplicates            = DetectDuplicates,
+        UseMetadataCache            = UseMetadataCache,
+        CleanEmptySourceFolders     = CleanEmptySourceFolders,
+        AllowInPlaceMove            = AllowInPlaceMove,
+        FastDirectMove              = FastDirectMove,
+        NoMetadataFolderName        = UseNoMetadataFolder ? NoMetadataFolderName.Trim() : string.Empty,
+        VerboseLog                  = VerboseLog,
+        PreferredDuplicateKeepPaths = _preferredDuplicateKeepPaths.Count > 0 ? [.. _preferredDuplicateKeepPaths] : [],
     };
+
+    private void AppendLogsSafe(IReadOnlyList<LogEntry> entries)
+    {
+        if (entries.Count == 0) return;
+        if (_dispatcher.CheckAccess())
+        {
+            Logs.AddRange(entries);
+            LogAppended?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(new Action(() =>
+            {
+                Logs.AddRange(entries);
+                LogAppended?.Invoke(this, EventArgs.Empty);
+            }));
+        }
+    }
+
+    private void ReportExternalActivity(string? message, double value, double total, bool indeterminate)
+    {
+        void Apply()
+        {
+            _externalActivityMessage = message;
+            _externalActivityValue = value;
+            _externalActivityTotal = total > 0 ? total : 1;
+            _externalActivityIndeterminate = indeterminate;
+            NotifyActivityChanged();
+            if (!IsRunning)
+            {
+                TaskbarState = string.IsNullOrEmpty(message)
+                    ? TaskbarItemProgressState.None
+                    : indeterminate
+                        ? TaskbarItemProgressState.Indeterminate
+                        : TaskbarItemProgressState.Normal;
+            }
+        }
+
+        if (_dispatcher.CheckAccess()) Apply();
+        else _dispatcher.BeginInvoke(new Action(Apply));
+    }
+
+    private void NotifyTaskStateChanged()
+    {
+        OnPropertiesChanged(nameof(IsAnyTaskRunning), nameof(ShowActivityBar));
+        NotifyActivityChanged();
+        Library.NotifyTagHistoryChanged();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void NotifyActivityChanged()
+    {
+        OnPropertiesChanged(
+            nameof(ShowActivityBar),
+            nameof(ActivityMessage),
+            nameof(ActivityProgressValue),
+            nameof(ActivityProgressTotal),
+            nameof(ActivityIsIndeterminate),
+            nameof(ActivityPercentText));
+    }
+
+    private bool CanStartExclusiveOperation()
+    {
+        if (!IsAnyTaskRunning) return true;
+        Dialogs.Info(
+            "別の処理（整理・プレイヤー転送・タグ編集・健康診断）が実行中です。\n完了または中断してからお試しください。",
+            "処理を実行中");
+        return false;
+    }
+
+    public void StopAll()
+    {
+        Stop();
+        Player.Stop();
+        TagManager.Stop();
+        Health.Stop();
+    }
+
+    private void ToggleTheme()
+    {
+        IsDarkTheme = !IsDarkTheme;
+        Preferences.DarkTheme = IsDarkTheme;
+        Preferences.Save();
+        ThemeChanged?.Invoke(this, IsDarkTheme);
+    }
+
+    /// <summary>ライブラリタブからフォルダを選んで直接スキャン（DRY_RUN）し、ライブラリへ登録して表示する</summary>
+    public async Task ScanFolderToLibraryAsync()
+    {
+        if (!CanStartExclusiveOperation()) return;
+        var picked = Dialogs.PickFolder("ライブラリへ読み込む音楽フォルダを選択", InputDirectory);
+        if (string.IsNullOrWhiteSpace(picked)) return;
+
+        InputDirectory = picked;
+        SavePreferences();
+
+        var settings = BuildSettings();
+        settings.InputDirectory = picked;
+        settings.Mode = OperationMode.DryRun;
+
+        await ExecuteOrganizeAsync(settings, reloadLibraryImmediately: true);
+    }
 
     public async Task StartAsync()
     {
-        if (IsRunning) return;
+        if (!CanStartExclusiveOperation()) return;
+        if (!string.IsNullOrEmpty(OrganizeYearFilterError))
+        {
+            Dialogs.Error(OrganizeYearFilterError, "発売年フィルタを確認してください");
+            return;
+        }
         var settings = BuildSettings();
         var validation = SettingsValidator.Validate(settings, _pathResolver);
         if (!validation.IsValid)
@@ -517,9 +728,16 @@ public sealed class MainViewModel : ViewModelBase
         }
 
         SavePreferences();
+        await ExecuteOrganizeAsync(settings, reloadLibraryImmediately: false);
+    }
+
+    private async Task ExecuteOrganizeAsync(AppSettings settings, bool reloadLibraryImmediately)
+    {
         IsRunning = true;
         _cts = new CancellationTokenSource();
         _runTimer.Restart();
+        _phaseTimer.Restart();
+        _lastPhase = null;
 
         Logs.Clear();
         Assets.Clear();
@@ -529,9 +747,10 @@ public sealed class MainViewModel : ViewModelBase
         IsIndeterminate = true;
         ProgressTotal = 1;
         ProgressValue = 0;
-        ProgressMessage = "開始しています...";
+        ProgressMessage = reloadLibraryImmediately ? "音楽フォルダをスキャンしてライブラリへ登録中..." : "開始しています...";
         CurrentFile = ElapsedText = EtaText = ThroughputText = StatusMessage = string.Empty;
         TaskbarState = TaskbarItemProgressState.Indeterminate;
+        NotifyActivityChanged();
 
         var progress = new Progress<OrganizeProgress>(OnProgress);
         var log = new Progress<LogEntry>(EnqueueLog);
@@ -557,16 +776,29 @@ public sealed class MainViewModel : ViewModelBase
             }));
             OnPropertyChanged(nameof(AssetCountText));
 
+            bool allowChangeKept = result.Mode == OperationMode.DryRun;
             foreach (var g in result.DuplicateGroups)
-                DuplicateGroups.Add(new DuplicateGroupViewModel(g));
+                DuplicateGroups.Add(new DuplicateGroupViewModel(g, allowChangeKept));
             OnPropertyChanged(nameof(DuplicateSummary));
 
             Statistics.Update(result.Statistics);
             Statistics.LoadHistory(_history);
             Library.MarkDirty();
+            TagManager.MarkDirty();
+            Health.MarkDirty();
+
+            if (reloadLibraryImmediately)
+                await Library.ReloadAsync();
 
             TaskbarState = result.TotalErrors > 0 ? TaskbarItemProgressState.Error : TaskbarItemProgressState.None;
             StatusMessage = $"{OrganizeUseCase.ModeLabel(result.Mode)} 完了（{OrganizeUseCase.FormatElapsed(result.Elapsed)}）";
+        }
+        catch (OperationCanceledException)
+        {
+            FlushPendingLogs();
+            TaskbarState = TaskbarItemProgressState.None;
+            StatusMessage = "処理を中断しました";
+            ProgressMessage = "中断しました";
         }
         catch (Exception ex)
         {
@@ -576,10 +808,13 @@ public sealed class MainViewModel : ViewModelBase
         finally
         {
             _runTimer.Stop();
+            _phaseTimer.Stop();
+            _lastPhase = null;
             IsRunning = false;
             IsIndeterminate = false;
             _cts?.Dispose();
             _cts = null;
+            NotifyActivityChanged();
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -606,6 +841,14 @@ public sealed class MainViewModel : ViewModelBase
 
     private void OnProgress(OrganizeProgress p)
     {
+        if (_lastPhase != p.Phase)
+        {
+            _lastPhase = p.Phase;
+            _phaseTimer.Restart();
+            ThroughputText = string.Empty;
+            EtaText = string.Empty;
+        }
+
         ProgressMessage = p.Message;
         CurrentFile = p.CurrentFile;
         ElapsedText = $"経過 {OrganizeUseCase.FormatElapsed(_runTimer.Elapsed)}";
@@ -617,14 +860,15 @@ public sealed class MainViewModel : ViewModelBase
             ProgressValue = p.Done;
             TaskbarState = TaskbarItemProgressState.Normal;
 
-            if (p.Phase == RunPhase.Transferring && p.ProcessedBytes > 0 && _runTimer.Elapsed.TotalSeconds > 0.5)
+            double phaseSec = _phaseTimer.Elapsed.TotalSeconds;
+            if (p.Phase == RunPhase.Transferring && p.ProcessedBytes > 0 && phaseSec > 0.5)
             {
-                double mbps = p.ProcessedBytes / (1024.0 * 1024.0) / _runTimer.Elapsed.TotalSeconds;
+                double mbps = p.ProcessedBytes / (1024.0 * 1024.0) / phaseSec;
                 ThroughputText = $"{mbps:F1} MB/s";
             }
-            if (p.Done > 0 && p.Done < p.Total && _runTimer.Elapsed.TotalSeconds > 1.0)
+            if (p.Done > 0 && p.Done < p.Total && phaseSec > 1.0)
             {
-                double rem = _runTimer.Elapsed.TotalSeconds * (p.Total - p.Done) / p.Done;
+                double rem = phaseSec * (p.Total - p.Done) / p.Done;
                 EtaText = $"残り約 {OrganizeUseCase.FormatElapsed(TimeSpan.FromSeconds(rem))}";
             }
             else EtaText = string.Empty;
@@ -635,6 +879,7 @@ public sealed class MainViewModel : ViewModelBase
             TaskbarState = IsIndeterminate ? TaskbarItemProgressState.Indeterminate : TaskbarItemProgressState.None;
             EtaText = ThroughputText = string.Empty;
         }
+        NotifyActivityChanged();
     }
 
     private void EnqueueLog(LogEntry entry)
@@ -669,12 +914,16 @@ public sealed class MainViewModel : ViewModelBase
 
     private void Stop()
     {
-        _cts?.Cancel();
-        ProgressMessage = "中断しています...";
+        if (_cts != null && !_cts.IsCancellationRequested)
+        {
+            _cts.Cancel();
+            ProgressMessage = "中断しています...";
+            NotifyActivityChanged();
+        }
     }
 
     private bool CanUndoLastRun() =>
-        !IsRunning && Statistics.History.Any(h => h.CanUndo);
+        !IsAnyTaskRunning && Statistics.History.Any(h => h.CanUndo);
 
     private async Task UndoLastRunAsync()
     {
@@ -684,30 +933,48 @@ public sealed class MainViewModel : ViewModelBase
 
     private async Task UndoSpecificRunAsync(object? param)
     {
-        if (IsRunning || param is not RunHistoryItem item || !item.CanUndo || item.Record.RunId == null) return;
+        if (!CanStartExclusiveOperation()) return;
+        if (param is not RunHistoryItem item || !item.CanUndo || item.Record.RunId == null) return;
         if (!Dialogs.Confirm(
             $"実行（{item.RunAt} / {item.Mode} / 操作 {item.Record.OperationCount:N0} 件）を元に戻しますか？\n\n・コピーおよび自動書き出ししたファイルは、内容が変わっていないものだけ削除されます\n・移動したファイルは元の場所へ戻されます",
             "元に戻す確認", warning: true))
             return;
 
         IsRunning = true;
+        _cts = new CancellationTokenSource();
         ProgressMessage = "元に戻しています...";
         IsIndeterminate = true;
+        TaskbarState = TaskbarItemProgressState.Indeterminate;
+        NotifyActivityChanged();
         try
         {
-            var res = await _undoService.UndoAsync(item.Record.RunId, item.Record.OutputDirectory);
-            Logs.AddRange(res.Log);
-            LogAppended?.Invoke(this, EventArgs.Empty);
+            var res = await _undoService.UndoAsync(item.Record.RunId, item.Record.OutputDirectory, _cts.Token);
+            AppendLogsSafe(res.Log);
             Statistics.LoadHistory(_history);
             Library.MarkDirty();
+            TagManager.MarkDirty();
+            Health.MarkDirty();
             StatusMessage = $"取り消し完了: 復元 {res.Restored:N0} / スキップ {res.Skipped:N0} / 失敗 {res.Failed:N0}";
             Dialogs.Info(StatusMessage, "元に戻しました");
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "取り消しを中断しました";
+            Dialogs.Info("取り消し処理を中断しました。", "中断");
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"取り消し中にエラーが発生しました:\n{ex.Message}");
         }
         finally
         {
             IsRunning = false;
             IsIndeterminate = false;
             ProgressMessage = "待機中";
+            TaskbarState = TaskbarItemProgressState.None;
+            _cts?.Dispose();
+            _cts = null;
+            NotifyActivityChanged();
         }
     }
 
@@ -733,9 +1000,16 @@ public sealed class MainViewModel : ViewModelBase
 
     private void OpenMappings()
     {
-        var path = _mappings.Path ?? MappingConfig.DefaultPath;
-        if (!File.Exists(path)) MappingConfig.CreateDefault().Save(path);
-        Shell.OpenInNotepad(path);
+        try
+        {
+            var path = _mappings.Path ?? MappingConfig.DefaultPath;
+            if (!File.Exists(path)) MappingConfig.CreateDefault().Save(path);
+            Shell.OpenInNotepad(path);
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"マッピング設定を開けませんでした:\n{ex.Message}");
+        }
     }
 
     private void OpenLicenseFile(object? param)
@@ -758,16 +1032,30 @@ public sealed class MainViewModel : ViewModelBase
     {
         var path = Dialogs.SaveFile("ログを保存", "テキストファイル|*.txt", $"musicexplorer_log_{DateTime.Now:yyyyMMdd_HHmm}.txt");
         if (path == null) return;
-        File.WriteAllLines(path, Logs.Select(l => l.ToString()));
-        StatusMessage = $"ログを保存しました: {path}";
+        try
+        {
+            File.WriteAllLines(path, Logs.Select(l => l.ToString()));
+            StatusMessage = $"ログを保存しました: {path}";
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"ログを保存できませんでした:\n{ex.Message}");
+        }
     }
 
     private void ExportCsv()
     {
         var path = Dialogs.SaveFile("ファイル一覧を CSV で保存", "CSV ファイル|*.csv", $"musicexplorer_files_{DateTime.Now:yyyyMMdd_HHmm}.csv");
         if (path == null) return;
-        CsvExporter.Export(path, AssetsView.Cast<TrackAssetViewModel>().Select(v => v.Asset));
-        StatusMessage = $"CSV を保存しました: {path}";
+        try
+        {
+            CsvExporter.Export(path, AssetsView.Cast<TrackAssetViewModel>().Select(v => v.Asset));
+            StatusMessage = $"CSV を保存しました: {path}";
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"CSV を保存できませんでした:\n{ex.Message}");
+        }
     }
 
     private void ClearHistory()
@@ -813,8 +1101,20 @@ public sealed class MainViewModel : ViewModelBase
         if (param is DuplicateFileViewModel { CanSetKept: true } file)
         {
             file.Group.SetKept(file);
+            foreach (var f in file.Group.Files)
+                _preferredDuplicateKeepPaths.Remove(f.Path);
+            _preferredDuplicateKeepPaths.Add(file.Path);
+
+            var groupPaths = file.Group.Files.Select(f => f.Path).ToHashSet(PathUtil.Comparer);
+            foreach (var vm in Assets)
+            {
+                if (groupPaths.Contains(vm.SourcePath))
+                    vm.NotifyStatusChanged();
+            }
+            AssetsView.Refresh();
             OnPropertyChanged(nameof(DuplicateSummary));
             CommandManager.InvalidateRequerySuggested();
+            StatusMessage = $"残すファイルを変更しました（次回の COPY / MOVE に反映されます）: {file.FileName}";
         }
     }
 
@@ -899,6 +1199,7 @@ public sealed class MainViewModel : ViewModelBase
         _useNoMetadataFolder      = p.UseNoMetadataFolder;
         _noMetadataFolderName     = string.IsNullOrWhiteSpace(p.NoMetadataFolderName) ? "_Untagged" : p.NoMetadataFolderName;
         _verboseLog               = p.VerboseLog;
+        _isDarkTheme              = p.DarkTheme;
     }
 
     public void SavePreferences()
@@ -911,8 +1212,8 @@ public sealed class MainViewModel : ViewModelBase
         p.FileNameTemplate         = FileNameTemplate;
         p.Mode                     = OperationMode;
         p.MaxParallelism           = MaxParallelism;
-        p.FilterStartYear          = int.TryParse(FilterStartYearText.Trim(), out var ys) ? ys : null;
-        p.FilterEndYear            = int.TryParse(FilterEndYearText.Trim(), out var ye) ? ye : null;
+        p.FilterStartYear          = int.TryParse(FilterStartYearText.Trim(), out var ys) && ys is >= 1000 and <= 9999 ? ys : null;
+        p.FilterEndYear            = int.TryParse(FilterEndYearText.Trim(), out var ye) && ye is >= 1000 and <= 9999 ? ye : null;
         p.QualityFilter            = QualityFilter;
         p.MinRating                = MinRating;
         p.IncludeLyricsSidecars    = IncludeLyricsSidecars;
@@ -931,6 +1232,7 @@ public sealed class MainViewModel : ViewModelBase
         p.UseNoMetadataFolder      = UseNoMetadataFolder;
         p.NoMetadataFolderName     = NoMetadataFolderName;
         p.VerboseLog               = VerboseLog;
+        p.DarkTheme                = IsDarkTheme;
         p.Save();
     }
 }

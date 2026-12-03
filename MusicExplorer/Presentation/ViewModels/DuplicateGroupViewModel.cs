@@ -67,7 +67,7 @@ public sealed class DuplicateFileViewModel : ViewModelBase
     /// 「これを残す」はグループのファイルがまだ元の場所にあるとき（コピー・移動・退避の前）だけ使える。
     /// 移動や退避の後に切り替えると、整理済みの曲の方をごみ箱へ送れてしまうため。
     /// </summary>
-    public bool CanSetKept => !IsKept && !IsRemoved && Group.Files.All(f => !f.IsRemoved && File.Exists(f.Asset.SourcePath));
+    public bool CanSetKept => !IsKept && !IsRemoved && Group.CanChangeKept && Group.Files.All(f => !f.IsRemoved);
     public bool CanRecycle => !IsKept && !IsRemoved;
 
     public ImageSource? Thumbnail
@@ -96,11 +96,15 @@ public sealed class DuplicateFileViewModel : ViewModelBase
 public sealed class DuplicateGroupViewModel : ViewModelBase
 {
     public string GroupId { get; }
+    public bool CanChangeKept { get; }
     public ObservableCollection<DuplicateFileViewModel> Files { get; }
 
-    public DuplicateGroupViewModel(DuplicateGroup group)
+    public DuplicateGroupViewModel(DuplicateGroup group, bool allowChangeKept = true)
     {
         GroupId = group.GroupId;
+        CanChangeKept = allowChangeKept && group.Files.All(f =>
+            f.Status != AssetStatus.Processed
+            && !(f.Status == AssetStatus.Duplicate && !string.IsNullOrEmpty(f.OutputPath) && !Infrastructure.PathUtil.PathEquals(f.SourcePath, f.OutputPath)));
         Files = new ObservableCollection<DuplicateFileViewModel>(
             group.Files.Select(f => new DuplicateFileViewModel(this, f)));
     }
@@ -125,7 +129,9 @@ public sealed class DuplicateGroupViewModel : ViewModelBase
             f.IsKept = ReferenceEquals(f, target);
             f.Asset.IsKeptInDuplicateGroup = f.IsKept;
             if (f.IsKept && f.Asset.Status == AssetStatus.Duplicate)
-                f.Asset.Status = f.Asset.HasAlbumTags ? AssetStatus.MetadataOk : AssetStatus.PartialMetadata;
+                f.Asset.Status = f.Asset.HasAlbumTags ? AssetStatus.MetadataOk
+                    : f.Asset.HasCoreTags ? AssetStatus.PartialMetadata
+                    : AssetStatus.NoMetadata;
             else if (!f.IsKept && !f.IsRemoved)
                 f.Asset.Status = AssetStatus.Duplicate;
         }

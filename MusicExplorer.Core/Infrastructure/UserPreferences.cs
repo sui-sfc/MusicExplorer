@@ -50,10 +50,18 @@ public sealed class UserPreferences
     /// <summary>ライブラリをアルバムごとに表示する（数千曲でも見やすいように既定でオン）</summary>
     public bool LibraryAlbumView { get; set; } = true;
 
+    /// <summary>ダークテーマを使用する</summary>
+    public bool DarkTheme { get; set; }
+
     /// <summary>手動登録したオーディオプレイヤーのストレージ（内蔵・microSD 等）</summary>
     public List<Domain.Entities.RegisteredDeviceStorage> CustomDeviceStorages { get; set; } = [];
     /// <summary>プレイヤーから PC へ取り込むときの既定保存先フォルダ</summary>
     public string PlayerPullDirectory { get; set; } = string.Empty;
+    public bool PlayerCopyCompanions { get; set; } = true;
+    public bool PlayerExcludeOffVocal { get; set; }
+    public bool PlayerExcludeTvSize { get; set; }
+    public bool PlayerOptimizeArtwork { get; set; } = true;
+    public int PlayerMaxArtworkSizePx { get; set; } = 800;
 
     public static UserPreferences Load(string? path = null)
     {

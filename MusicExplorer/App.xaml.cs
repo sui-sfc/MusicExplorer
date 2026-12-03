@@ -41,6 +41,9 @@ public partial class App : WpfApplication
             ConfigureServices(services);
             _serviceProvider = services.BuildServiceProvider();
 
+            var prefs = _serviceProvider.GetRequiredService<UserPreferences>();
+            ApplyTheme(prefs.DarkTheme);
+
             var window = _serviceProvider.GetRequiredService<MainWindow>();
             MainWindow = window;
             window.Show();
@@ -53,6 +56,76 @@ public partial class App : WpfApplication
         {
             ReportFatal(ex, "起動に失敗しました");
             Shutdown(1);
+        }
+    }
+
+    public static void ApplyTheme(bool dark)
+    {
+        Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
+            dark ? Wpf.Ui.Appearance.ApplicationTheme.Dark : Wpf.Ui.Appearance.ApplicationTheme.Light);
+
+        if (Current?.Resources is not { } res) return;
+
+        static System.Windows.Media.SolidColorBrush Brush(string hex)
+        {
+            var b = (System.Windows.Media.SolidColorBrush)new System.Windows.Media.BrushConverter().ConvertFromString(hex)!;
+            b.Freeze();
+            return b;
+        }
+
+        if (dark)
+        {
+            res["AccentBrush"]                 = Brush("#60A5FA");
+            res["PanelBrush"]                  = Brush("#1E293B");
+            res["BorderBrush"]                 = Brush("#334155");
+            res["SubtleBorderBrush"]           = Brush("#334155");
+            res["GridLineBrush"]               = Brush("#293548");
+            res["BarTrackBrush"]               = Brush("#334155");
+            res["MutedBrush"]                  = Brush("#94A3B8");
+            res["HeadingBrush"]                = Brush("#F1F5F9");
+            res["InfoBannerBgBrush"]           = Brush("#1E3A5F");
+            res["InfoBannerBorderBrush"]       = Brush("#3B82F6");
+            res["CardHoverBrush"]              = Brush("#263449");
+            res["CardSelectedBgBrush"]         = Brush("#1E3A5F");
+            res["TagFetchedNewBgBrush"]        = Brush("#14332A");
+            res["TagFetchedNewFgBrush"]        = Brush("#6EE7B7");
+            res["TagFetchedNewAccentBrush"]    = Brush("#10B981");
+            res["TagFetchedOverwriteBgBrush"]  = Brush("#3B280D");
+            res["TagFetchedOverwriteFgBrush"]  = Brush("#FCD34D");
+            res["TagFetchedOverwriteAccentBrush"] = Brush("#F59E0B");
+            res["TagFetchedKeptBgBrush"]       = Brush("#122D42");
+            res["TagFetchedKeptFgBrush"]       = Brush("#7DD3FC");
+            res["TagFetchedKeptAccentBrush"]   = Brush("#0EA5E9");
+            res["TagEditedBgBrush"]            = Brush("#2B1D4A");
+            res["TagEditedFgBrush"]            = Brush("#C4B5FD");
+            res["TagEditedAccentBrush"]        = Brush("#8B5CF6");
+        }
+        else
+        {
+            res["AccentBrush"]                 = Brush("#2563EB");
+            res["PanelBrush"]                  = Brush("#F8FAFC");
+            res["BorderBrush"]                 = Brush("#CBD5E1");
+            res["SubtleBorderBrush"]           = Brush("#E2E8F0");
+            res["GridLineBrush"]               = Brush("#EEF2F7");
+            res["BarTrackBrush"]               = Brush("#EEF2F7");
+            res["MutedBrush"]                  = Brush("#64748B");
+            res["HeadingBrush"]                = Brush("#1E293B");
+            res["InfoBannerBgBrush"]           = Brush("#EFF6FF");
+            res["InfoBannerBorderBrush"]       = Brush("#BFDBFE");
+            res["CardHoverBrush"]              = Brush("#F1F5F9");
+            res["CardSelectedBgBrush"]         = Brush("#EFF6FF");
+            res["TagFetchedNewBgBrush"]        = Brush("#DCFCE7");
+            res["TagFetchedNewFgBrush"]        = Brush("#065F46");
+            res["TagFetchedNewAccentBrush"]    = Brush("#10B981");
+            res["TagFetchedOverwriteBgBrush"]  = Brush("#FEF3C7");
+            res["TagFetchedOverwriteFgBrush"]  = Brush("#92400E");
+            res["TagFetchedOverwriteAccentBrush"] = Brush("#F59E0B");
+            res["TagFetchedKeptBgBrush"]       = Brush("#E0F2FE");
+            res["TagFetchedKeptFgBrush"]       = Brush("#075985");
+            res["TagFetchedKeptAccentBrush"]   = Brush("#0EA5E9");
+            res["TagEditedBgBrush"]            = Brush("#EDE9FE");
+            res["TagEditedFgBrush"]            = Brush("#5B21B6");
+            res["TagEditedAccentBrush"]        = Brush("#8B5CF6");
         }
     }
 
