@@ -2854,8 +2854,10 @@
                             <Border Style="{StaticResource ChartCard}" Margin="0,0,0,10" Padding="14,10">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource SectionHeader}" Text="安全・事故防止（削除・移動・未保存破棄）" Margin="0,0,0,6"/>
-                                    <CheckBox Content="MOVE・元ファイル削除・ごみ箱移動・履歴消去などの破壊的操作前に確認する"
+                                    <CheckBox Content="MOVE（元ファイルの移動）・ごみ箱や退避フォルダへの移動の前に確認する"
                                               IsChecked="{Binding ConfirmBeforeDestructiveOperation}" Margin="0,2"/>
+                                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="22,0,0,4"
+                                               Text="次の操作は元に戻せない・検証を省くため、この設定に関係なく必ず確認します：高速直接移動、プレイヤーからの移動（プレイヤー側の削除）、MTP 接続のプレイヤーでのタグ更新同期、履歴の削除。"/>
                                     <CheckBox Content="未保存のタグ編集がある状態で終了・切替するときに確認する"
                                               IsChecked="{Binding ConfirmOnUnsavedTagDiscard}" Margin="0,2"/>
                                     <CheckBox Content="スキャン・転送・整理などの処理中にアプリを閉じようとしたときに確認する"

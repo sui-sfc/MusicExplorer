@@ -100,7 +100,6 @@ public sealed class PlayerSyncService
         // インデックス3: サイズ変化時（タグ編集後）の検出用インデックス
         var byRelOnly = new Dictionary<string, List<DeviceTrackFile>>(StringComparer.Ordinal);
         var byParentAndName = new Dictionary<(string ParentLower, string NameLower), List<DeviceTrackFile>>();
-        var byNameOnly = new Dictionary<string, List<DeviceTrackFile>>(StringComparer.Ordinal);
 
         foreach (var df in allDeviceFiles)
         {
@@ -113,15 +112,14 @@ public sealed class PlayerSyncService
             AddToBucket(byRelOnly, relNorm, df);
             if (!string.IsNullOrEmpty(parentLower))
                 AddToBucket(byParentAndName, (parentLower, nameLower), df);
-            AddToBucket(byNameOnly, nameLower, df);
         }
 
         string? normLibRoot = !string.IsNullOrWhiteSpace(libraryRootDirectory)
             ? PathUtil.NormalizeDirectory(libraryRootDirectory)
             : null;
 
-        // PC ライブラリ側のファイル名・親フォルダ重複カウント（ユニーク判定用）
-        var libNameCount = new Dictionary<string, int>(StringComparer.Ordinal);
+        // PC ライブラリ側の相対パス・アルバムフォルダ+ファイル名の重複カウント（ユニーク判定用）
+        var libRelCount = new Dictionary<string, int>(StringComparer.Ordinal);
         var libParentNameCount = new Dictionary<(string ParentLower, string NameLower), int>();
         var liveStats = new (long Size, DateTime ModifiedAt, string? RelNorm, string ParentLower, string NameLower)[libraryTracks.Count];
 
@@ -138,7 +136,8 @@ public sealed class PlayerSyncService
                 : ExtractParentFolderLower(track.CurrentPath.Replace('\\', '/'));
 
             liveStats[i] = (size, mtime, relNorm, parentLower, nameLower);
-            libNameCount[nameLower] = libNameCount.GetValueOrDefault(nameLower) + 1;
+            if (relNorm != null)
+                libRelCount[relNorm] = libRelCount.GetValueOrDefault(relNorm) + 1;
             if (!string.IsNullOrEmpty(parentLower))
                 libParentNameCount[(parentLower, nameLower)] = libParentNameCount.GetValueOrDefault((parentLower, nameLower)) + 1;
         }
@@ -187,7 +186,13 @@ public sealed class PlayerSyncService
             }
         }
 
-        // Pass 2: タグ編集等でファイルサイズが変わった曲（未一致のプレイヤー側ファイルとパス/フォルダ+ファイル名で突合）
+        // Pass 2: タグ編集等でファイルサイズが変わった曲を、まだどの曲とも一致していないプレイヤー側ファイルと突合する。
+        // ここで一致させたファイルは「タグ更新を同期」で置き換えられるため、別の曲を取り違えないよう厳しく絞る:
+        //   - 1 曲につき 1 ストレージ 1 ファイルまで
+        //   - 候補がストレージ内に 1 件だけのときに限る（PC 側でも 1 件だけであること）
+        //   - 「Disc 1/01.flac」のような汎用名はアルバムフォルダ名まで含めて比べる
+        //   - ファイル名だけでの一致はしない（同名の別の曲を取り違えるため）
+        //   - ファイルシステム接続では、プレイヤー側のほうが新しいファイルは対象外
         for (int i = 0; i < libraryTracks.Count; i++)
         {
             var st = liveStats[i];
@@ -198,41 +203,34 @@ public sealed class PlayerSyncService
 
             void TryClaimOutdated(IEnumerable<DeviceTrackFile> candidates)
             {
-                foreach (var hit in candidates)
+                foreach (var group in candidates.GroupBy(c => c.StorageId, StringComparer.OrdinalIgnoreCase))
                 {
+                    if (matchedStorages.Contains(group.Key)) continue;
+                    var list = group.ToList();
+                    if (list.Count != 1) continue; // 同じストレージに候補が複数 → どれか判断できないので一致させない
+                    var hit = list[0];
                     var key = DeviceFileKey(hit);
                     if (matchedDevicePaths.Contains(key)) continue;
-                    if (matchedStorages.Contains(hit.StorageId)) continue;
+                    if (IsDeviceNewerThanPc(hit, st.ModifiedAt, storageConnById)) continue;
                     if (!seen.Add(key)) continue;
                     matches.Add(hit);
                     outdated.Add(hit);
                     matchedDevicePaths.Add(key);
+                    matchedStorages.Add(hit.StorageId);
                 }
             }
 
             // 2.1 正規化相対パス一致（サイズ違い）
-            if (st.RelNorm != null && byRelOnly.TryGetValue(st.RelNorm, out var relCandidates))
+            if (st.RelNorm != null && libRelCount.GetValueOrDefault(st.RelNorm) == 1
+                && byRelOnly.TryGetValue(st.RelNorm, out var relCandidates))
                 TryClaimOutdated(relCandidates);
 
-            // 2.2 親フォルダ名 + ファイル名一致（ライブラリルート未指定やアーティスト階層差にも対応）
+            // 2.2 アルバムフォルダ名 + ファイル名一致（ライブラリルート未指定やアーティスト階層差にも対応）
             if (!string.IsNullOrEmpty(st.ParentLower)
                 && libParentNameCount.GetValueOrDefault((st.ParentLower, st.NameLower)) == 1
                 && byParentAndName.TryGetValue((st.ParentLower, st.NameLower), out var parentCandidates))
             {
                 TryClaimOutdated(parentCandidates);
-            }
-
-            // 2.3 PC ライブラリ内でファイル名がユニークかつ未一致の場合のみ、各ストレージ内でユニークな同名ファイルと突合
-            if (matches.Count == 0
-                && libNameCount.GetValueOrDefault(st.NameLower) == 1
-                && byNameOnly.TryGetValue(st.NameLower, out var nameCandidates))
-            {
-                var uniquePerStorage = nameCandidates
-                    .Where(c => !matchedDevicePaths.Contains(DeviceFileKey(c)))
-                    .GroupBy(c => c.StorageId, StringComparer.OrdinalIgnoreCase)
-                    .Where(g => g.Count() == 1)
-                    .Select(g => g.First());
-                TryClaimOutdated(uniquePerStorage);
             }
         }
 
@@ -347,12 +345,32 @@ public sealed class PlayerSyncService
         _ => DateTime.SpecifyKind(dt, DateTimeKind.Local).ToUniversalTime(),
     };
 
+    /// <summary>
+    /// 曲のアルバムフォルダ名（小文字）。「Disc 1」などディスク別フォルダの場合は「album/disc 1」のように 1 つ上も含める
+    /// （汎用的なフォルダ名だけで別アルバムの曲と取り違えないため）。
+    /// </summary>
     private static string ExtractParentFolderLower(string normalizedPath)
     {
         var slash = normalizedPath.LastIndexOf('/');
         if (slash <= 0) return string.Empty;
         var prev = normalizedPath.LastIndexOf('/', slash - 1);
-        return normalizedPath[(prev + 1)..slash].ToLowerInvariant();
+        var parent = normalizedPath[(prev + 1)..slash];
+        if (LibraryService.IsDiscFolderName(parent))
+        {
+            if (prev <= 0) return string.Empty;
+            var prev2 = normalizedPath.LastIndexOf('/', prev - 1);
+            parent = normalizedPath[(prev2 + 1)..slash];
+        }
+        return parent.ToLowerInvariant();
+    }
+
+    /// <summary>ファイルシステム接続で、プレイヤー側のファイルのほうが PC 側より新しいか（その場合は PC の古い版とはみなさない）</summary>
+    private static bool IsDeviceNewerThanPc(
+        DeviceTrackFile df, DateTime pcModified, IReadOnlyDictionary<string, DeviceConnectionKind> connById)
+    {
+        if (connById.GetValueOrDefault(df.StorageId, DeviceConnectionKind.FileSystem) != DeviceConnectionKind.FileSystem)
+            return false;
+        return df.ModifiedAt.HasValue && IsPcNewerThanDevice(df.ModifiedAt.Value, pcModified);
     }
 
     /// <summary>
@@ -827,12 +845,14 @@ public sealed class PlayerSyncService
 
             try
             {
-                var r = await storage.ReplaceOnDeviceAsync(track.CurrentPath, target.FullPath, verifyCopies, cancellationToken)
+                var r = await storage.ReplaceOnDeviceAsync(track.CurrentPath, target.FullPath, runId, verifyCopies, cancellationToken)
                     .ConfigureAwait(false);
                 if (r.Outcome == FileOpOutcome.Done)
                 {
                     updatedTracks++;
-                    log.Add(LogEntry.Ok($"タグ同期: {track.FileName} → {target.StorageLabel}/{target.RelativePath}"));
+                    RecordReplace(runId, track.CurrentPath, r, target.FileSize);
+                    log.Add(LogEntry.Ok($"タグ同期: {track.FileName} → {target.StorageLabel}/{target.RelativePath}"
+                        + (r.BackupPath != null ? $"（置き換え前のファイルを退避: {r.BackupPath}）" : "")));
                 }
                 else
                 {
@@ -850,8 +870,11 @@ public sealed class PlayerSyncService
                         FileOpResult lr;
                         if (existingLyrics != null)
                         {
-                            lr = await storage.ReplaceOnDeviceAsync(track.LyricsFilePath, existingLyrics, verifyCopies, cancellationToken)
+                            lr = await storage.ReplaceOnDeviceAsync(track.LyricsFilePath, existingLyrics, runId, verifyCopies, cancellationToken)
                                 .ConfigureAwait(false);
+                            if (lr.Outcome == FileOpOutcome.Done)
+                                RecordReplace(runId, track.LyricsFilePath, lr,
+                                    lr.BackupPath != null && File.Exists(lr.BackupPath) ? new FileInfo(lr.BackupPath).Length : 0);
                         }
                         else
                         {
@@ -859,6 +882,9 @@ public sealed class PlayerSyncService
                             var lrcRel = string.IsNullOrEmpty(relDir) ? lyricsName : Path.Combine(relDir, lyricsName);
                             lr = await storage.CopyToDeviceAsync(track.LyricsFilePath, lrcRel, verifyCopies, cancellationToken)
                                 .ConfigureAwait(false);
+                            if (lr.Outcome == FileOpOutcome.Done)
+                                _journal?.Record(runId, OperationKind.Copy, track.LyricsFilePath, lr.Path, lr.Hash,
+                                    new FileInfo(track.LyricsFilePath).Length);
                         }
                         if (lr.Outcome == FileOpOutcome.Done) updatedCompanions++;
                     }
@@ -880,6 +906,20 @@ public sealed class PlayerSyncService
         progress?.Report(new DeviceTransferProgress(operations.Count, operations.Count, "", "タグ同期完了"));
         log.Add(LogEntry.Ok($"タグ更新同期完了: 楽曲 {updatedTracks:N0} / 歌詞等 {updatedCompanions:N0} / スキップ {skipped:N0} / エラー {failed:N0}"));
         return new DeviceTransferResult(runId, updatedTracks, updatedCompanions, skipped, failed, log);
+    }
+
+    /// <summary>
+    /// 置き換えをジャーナルへ記録する。「元に戻す」は新しい順に取り消すので、
+    /// 先に「既存ファイルの退避（Trash）」、後に「新しいファイルの書き込み（Copy）」を記録すると、
+    /// 取り消し時は新しいファイルを消してから退避したファイルを元の場所へ戻す順になる。
+    /// </summary>
+    private void RecordReplace(string runId, string localSource, FileOpResult r, long replacedSize)
+    {
+        if (_journal == null) return;
+        if (r.BackupPath != null)
+            _journal.Record(runId, OperationKind.Trash, r.Path, r.BackupPath, null, replacedSize);
+        long newSize = File.Exists(localSource) ? new FileInfo(localSource).Length : 0;
+        _journal.Record(runId, OperationKind.Copy, localSource, r.Path, r.Hash, newSize);
     }
 
     /// <summary>

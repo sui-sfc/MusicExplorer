@@ -35,10 +35,16 @@ public interface IDeviceStorage
         string deviceFilePath,
         CancellationToken cancellationToken = default);
 
-    /// <summary>タグ更新同期のため、プレイヤー上の既存ファイルをローカルの新しいファイルで安全に置き換える</summary>
+    /// <summary>
+    /// タグ更新同期のため、プレイヤー上の既存ファイルをローカルの新しいファイルで置き換える。
+    /// 新しいファイルを書き込んで検証し終えるまで既存ファイルには触れない。
+    /// ファイルシステム接続では置き換え前のファイルを退避し、その場所を FileOpResult.BackupPath に返す。
+    /// MTP 接続では退避できない（BackupPath = null）。
+    /// </summary>
     Task<FileOpResult> ReplaceOnDeviceAsync(
         string localSourcePath,
         string existingDeviceFilePath,
+        string runId,
         bool verifyCopies = true,
         CancellationToken cancellationToken = default);
 }
@@ -199,12 +205,23 @@ public sealed class FileSystemDeviceStorage : IDeviceStorage
         return Task.CompletedTask;
     }
 
+    /// <summary>置き換え前のファイルを退避するフォルダ名（ストレージ直下。拡張子 .old を付けるのでプレイヤーは曲として読み込まない）</summary>
+    public const string BackupFolderName = ".MusicExplorer_backup";
+
     public Task<FileOpResult> ReplaceOnDeviceAsync(
         string localSourcePath,
         string existingDeviceFilePath,
+        string runId,
         bool verifyCopies = true,
-        CancellationToken cancellationToken = default) =>
-        _fileOperator.ReplaceAsync(localSourcePath, existingDeviceFilePath, verifyCopies, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        var rootNorm = PathUtil.NormalizeDirectory(Info.RootPath);
+        if (!PathUtil.IsSameOrUnder(existingDeviceFilePath, rootNorm))
+            throw new IOException($"プレイヤーのストレージ外のファイルは置き換えません: {existingDeviceFilePath}");
+        var rel = Path.GetRelativePath(rootNorm, existingDeviceFilePath);
+        var backupPath = Path.Combine(rootNorm, BackupFolderName, runId, rel + ".old");
+        return _fileOperator.ReplaceAsync(localSourcePath, existingDeviceFilePath, backupPath, verifyCopies, cancellationToken);
+    }
 
     private static string ResolveMusicBase(string rootNorm, string musicSubFolder)
     {

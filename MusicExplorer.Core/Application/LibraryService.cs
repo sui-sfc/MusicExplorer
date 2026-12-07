@@ -382,6 +382,9 @@ public sealed partial class LibraryService
         return dir;
     }
 
+    /// <summary>「Disc 1」「CD2」などディスク別フォルダの名前か</summary>
+    public static bool IsDiscFolderName(string folderName) => DiscFolderPattern().IsMatch(folderName);
+
     [System.Text.RegularExpressions.GeneratedRegex(@"^(disc|disk|cd|dvd)[\s._-]*\d{1,2}([\s._-].*)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex DiscFolderPattern();
 

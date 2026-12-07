@@ -12,7 +12,8 @@ public enum FileOpOutcome
     AlreadyExists,
 }
 
-public sealed record FileOpResult(string Path, FileOpOutcome Outcome, string? Hash);
+/// <param name="BackupPath">置換（ReplaceAsync）で既存ファイルを退避した先。それ以外の操作では null。</param>
+public sealed record FileOpResult(string Path, FileOpOutcome Outcome, string? Hash, string? BackupPath = null);
 
 public interface IFileOperator
 {
@@ -36,10 +37,12 @@ public interface IFileOperator
         bool skipIfDestinationExists = true, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// タグ同期など明示的な置換用途向け。一時ファイルへ書き出し・検証・タイムスタンプ複製を行ったうえで、
-    /// 既存ファイルを原子的に置換する（途中で失敗しても元の既存ファイルは傷つけない）。
+    /// タグ同期など明示的な置換用途向け。一時ファイルへ書き出し・ディスク同期・検証・タイムスタンプ複製を行ったうえで、
+    /// 既存ファイルを backupPath（同一ボリューム上の退避先。同名があれば連番）へ移動してから差し替える。
+    /// 既存ファイルは削除しない。途中で失敗しても既存ファイルは元の場所に残る。
+    /// 戻り値の BackupPath に退避先（既存ファイルが無かった場合は null）が入る。
     /// </summary>
-    Task<FileOpResult> ReplaceAsync(string sourcePath, string existingDestPath, bool verify,
+    Task<FileOpResult> ReplaceAsync(string sourcePath, string existingDestPath, string backupPath, bool verify,
         CancellationToken cancellationToken = default);
 }
 
@@ -63,7 +66,7 @@ public sealed class FileOperator : IFileOperator
         MoveCoreAsync(sourcePath, Path.Combine(trashDirectory, Path.GetFileName(sourcePath)),
             verify: true, knownSourceHash: null, skipIdentical: false, fastCrossVolume: false, cancellationToken);
 
-    public async Task<FileOpResult> ReplaceAsync(string sourcePath, string existingDestPath, bool verify,
+    public async Task<FileOpResult> ReplaceAsync(string sourcePath, string existingDestPath, string backupPath, bool verify,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -89,6 +92,7 @@ public sealed class FileOperator : IFileOperator
             {
                 copiedHash = await CopyWithHashAsync(sourcePath, output, cancellationToken).ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                output.Flush(flushToDisk: true);
             }
 
             CopyTimestamps(srcInfo, tmpPath);
@@ -100,14 +104,44 @@ public sealed class FileOperator : IFileOperator
                     throw new IOException($"同期後の検証に失敗しました（内容が一致しません）: {existingDestPath}");
             }
 
-            File.Move(tmpPath, existingDestPath, overwrite: true);
+            // 既存ファイルは削除せず退避先へ移動してから差し替える（同一ボリューム内の移動なので一瞬）。
+            // 差し替えに失敗したら退避したファイルを元の場所へ戻す。
+            string? movedBackup = null;
+            if (File.Exists(existingDestPath))
+            {
+                movedBackup = UniqueBackupPath(backupPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(movedBackup)!);
+                File.Move(existingDestPath, movedBackup);
+            }
+            try
+            {
+                File.Move(tmpPath, existingDestPath);
+            }
+            catch
+            {
+                if (movedBackup != null && !File.Exists(existingDestPath))
+                {
+                    try { File.Move(movedBackup, existingDestPath); } catch { }
+                }
+                throw;
+            }
             CopyTimestamps(srcInfo, existingDestPath);
-            return new FileOpResult(existingDestPath, FileOpOutcome.Done, copiedHash);
+            return new FileOpResult(existingDestPath, FileOpOutcome.Done, copiedHash, movedBackup);
         }
         catch
         {
             TryDelete(tmpPath);
             throw;
+        }
+    }
+
+    private static string UniqueBackupPath(string path)
+    {
+        if (!File.Exists(path)) return path;
+        for (int n = 1; ; n++)
+        {
+            var candidate = Numbered(path, n);
+            if (!File.Exists(candidate)) return candidate;
         }
     }
 

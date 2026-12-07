@@ -472,6 +472,7 @@ internal sealed class MtpDeviceStorage : IDeviceStorage
     public async Task<FileOpResult> ReplaceOnDeviceAsync(
         string localSourcePath,
         string existingDeviceFilePath,
+        string runId,
         bool verifyCopies = true,
         CancellationToken cancellationToken = default)
     {
@@ -480,6 +481,10 @@ internal sealed class MtpDeviceStorage : IDeviceStorage
 
         var expectedLen = new FileInfo(localSourcePath).Length;
         var remoteDir = Path.GetDirectoryName(existingDeviceFilePath);
+        var fileName = Path.GetFileName(existingDeviceFilePath);
+        // プレイヤーが曲として読み込まない拡張子の一時ファイル名で先に書き込む
+        var tempName = $"{fileName}.{runId[..Math.Min(8, runId.Length)]}.me-new";
+        var tempPath = string.IsNullOrEmpty(remoteDir) ? tempName : Path.Combine(remoteDir, tempName);
 
         await _deviceLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -491,17 +496,23 @@ internal sealed class MtpDeviceStorage : IDeviceStorage
                 if (!string.IsNullOrEmpty(remoteDir))
                     await EnsureRemoteDirectoryAsync(device, Info.RootPath.TrimEnd('\\'), remoteDir, cancellationToken).ConfigureAwait(false);
 
-                if (await device.FileExistsAsync(existingDeviceFilePath, cancellationToken).ConfigureAwait(false))
-                    await device.DeleteFileAsync(existingDeviceFilePath, cancellationToken).ConfigureAwait(false);
+                if (await device.FileExistsAsync(tempPath, cancellationToken).ConfigureAwait(false))
+                    await device.DeleteFileAsync(tempPath, cancellationToken).ConfigureAwait(false);
 
-                await device.UploadFileAsync(localSourcePath, existingDeviceFilePath, cancellationToken).ConfigureAwait(false);
-
-                if (verifyCopies)
+                // 1) 新しいファイルを一時名で書き込み、サイズを必ず検証する（この時点では既存ファイルに触れない）
+                await device.UploadFileAsync(localSourcePath, tempPath, cancellationToken).ConfigureAwait(false);
+                var uploadedInfo = await device.GetFileInfoAsync(tempPath, cancellationToken).ConfigureAwait(false);
+                if ((long)uploadedInfo.Length != expectedLen)
                 {
-                    var uploadedInfo = await device.GetFileInfoAsync(existingDeviceFilePath, cancellationToken).ConfigureAwait(false);
-                    if ((long)uploadedInfo.Length != expectedLen)
-                        throw new IOException($"MTP 同期後のサイズが一致しません（期待: {expectedLen}, 実際: {uploadedInfo.Length}）: {existingDeviceFilePath}");
+                    try { await device.DeleteFileAsync(tempPath, CancellationToken.None).ConfigureAwait(false); } catch { }
+                    throw new IOException($"MTP 同期後のサイズが一致しません（期待: {expectedLen}, 実際: {uploadedInfo.Length}）: {existingDeviceFilePath}");
                 }
+
+                // 2) 検証できてから既存ファイルを削除し、一時ファイルを元の名前に変える。
+                //    名前の変更に失敗しても新しい内容は一時ファイルとして残る。
+                if (await device.FileExistsAsync(existingDeviceFilePath, CancellationToken.None).ConfigureAwait(false))
+                    await device.DeleteFileAsync(existingDeviceFilePath, CancellationToken.None).ConfigureAwait(false);
+                await device.RenameAsync(tempPath, fileName, CancellationToken.None).ConfigureAwait(false);
 
                 return new FileOpResult(existingDeviceFilePath, FileOpOutcome.Done, null);
             }

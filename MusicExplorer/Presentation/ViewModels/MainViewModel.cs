@@ -732,7 +732,8 @@ public sealed class MainViewModel : ViewModelBase
             && !Dialogs.Confirm(string.Join("\n", validation.Warnings) + "\n\nこのまま続行しますか？", "注意", warning: true))
             return;
 
-        if (settings.Mode == OperationMode.Move && Preferences.ConfirmBeforeDestructiveOperation)
+        // 高速直接移動は検証・ディスク同期を省くため、設定に関係なく必ず警告する
+        if (settings.Mode == OperationMode.Move && (Preferences.ConfirmBeforeDestructiveOperation || settings.FastDirectMove))
         {
             var fastNote = settings.FastDirectMove
                 ? "\n※「高速直接移動（検証・ディスク同期省略・自己責任）」が有効です。"
@@ -1089,8 +1090,8 @@ public sealed class MainViewModel : ViewModelBase
 
     private void ClearHistory()
     {
-        if (Preferences.ConfirmBeforeDestructiveOperation
-            && !Dialogs.Confirm("これまでの実行履歴と操作ジャーナルをすべて削除しますか？\n（削除すると過去の実行を「元に戻す」ことはできなくなります）", "履歴の削除", warning: true))
+        // 「元に戻す」に必要なジャーナルを消す操作なので、設定に関係なく必ず確認する
+        if (!Dialogs.Confirm("これまでの実行履歴と操作ジャーナルをすべて削除しますか？\n（削除すると過去の実行を「元に戻す」ことはできなくなります）", "履歴の削除", warning: true))
             return;
         _history.ClearHistory();
         Statistics.LoadHistory(_history);

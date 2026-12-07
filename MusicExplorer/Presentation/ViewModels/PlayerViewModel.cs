@@ -646,17 +646,25 @@ public sealed class PlayerViewModel : ViewModelBase
         {
             var libTracks = await _libraryService.LoadAsync();
             var existingLib = libTracks.Where(t => t.Exists && t.Asset.Status != AssetStatus.Duplicate).ToList();
-            var recomputed = PlayerSyncService.RecompareFromCache(
+            var previous = _lastSummary;
+            var libraryRoot = _getLibraryRoot();
+            var editedSnapshot = SnapshotRecentlyEditedPaths();
+            // 全曲のファイル情報を読み直すので、UI を固めないようバックグラウンドで再照合する
+            var recomputed = await Task.Run(() => PlayerSyncService.RecompareFromCache(
                 existingLib,
-                _lastSummary,
-                _getLibraryRoot(),
-                _recentlyEditedPaths);
+                previous,
+                libraryRoot,
+                editedSnapshot));
+            if (IsBusy || !ReferenceEquals(previous, _lastSummary)) return; // 途中で再スキャン等が始まった場合は古い結果を反映しない
             ApplyComparisonSummary(recomputed, updateStatusText: false);
             if (recomputed.NeedsUpdateCount > 0)
                 StatusText = $"タグ更新を検出: プレイヤー上の {recomputed.NeedsUpdateCount:N0} 曲が要同期になりました（「タグ更新を同期」で反映できます）。";
         }
         catch { }
     }
+
+    /// <summary>バックグラウンドの照合に渡す用のコピー（照合中に UI スレッドから追加されても壊れないように）</summary>
+    private IReadOnlySet<string> SnapshotRecentlyEditedPaths() => new HashSet<string>(_recentlyEditedPaths, PathUtil.Comparer);
 
     private void ApplyComparisonSummary(PlayerComparisonSummary summary, bool updateStatusText)
     {
@@ -723,7 +731,7 @@ public sealed class PlayerViewModel : ViewModelBase
                 _getLibraryRoot(),
                 progress,
                 cts.Token,
-                _recentlyEditedPaths);
+                SnapshotRecentlyEditedPaths());
 
             ApplyComparisonSummary(summary, updateStatusText: true);
         }
@@ -763,7 +771,8 @@ public sealed class PlayerViewModel : ViewModelBase
             return;
         }
 
-        bool shouldConfirm = moveSource ? _preferences.ConfirmBeforeDestructiveOperation : _preferences.ConfirmBeforePlayerPull;
+        // 移動はコピー元（プレイヤー側）のファイルを削除するため、設定に関係なく必ず確認する
+        bool shouldConfirm = moveSource || _preferences.ConfirmBeforePlayerPull;
         if (shouldConfirm)
         {
             var warningNote = moveSource
@@ -835,7 +844,8 @@ public sealed class PlayerViewModel : ViewModelBase
             return;
         }
 
-        bool shouldConfirm = moveSource ? _preferences.ConfirmBeforeDestructiveOperation : _preferences.ConfirmBeforePlayerPull;
+        // 移動はコピー元（プレイヤー側）のファイルを削除するため、設定に関係なく必ず確認する
+        bool shouldConfirm = moveSource || _preferences.ConfirmBeforePlayerPull;
         if (shouldConfirm)
         {
             var warningNote = moveSource
@@ -1101,17 +1111,28 @@ public sealed class PlayerViewModel : ViewModelBase
         int totalFiles = items.Sum(x => x.OutdatedTargets.Count);
         long totalBytes = items.Sum(x => x.Track.Asset.FileSize);
 
-        if (_preferences.ConfirmBeforePlayerTagSync)
+        // MTP 接続のプレイヤーでは置き換え前のファイルを退避できない（元に戻せない）ため、設定に関係なく必ず警告する
+        var mtpStorageIds = Storages
+            .Where(s => s.Storage.Info.Connection == DeviceConnectionKind.Mtp)
+            .Select(s => s.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int mtpFiles = items.Sum(x => x.OutdatedTargets.Count(t => mtpStorageIds.Contains(t.StorageId)));
+
+        if (_preferences.ConfirmBeforePlayerTagSync || mtpFiles > 0)
         {
             var header = string.IsNullOrWhiteSpace(sourceDescription)
                 ? $"タグ更新がある {items.Count:N0} 曲（プレイヤー上 {totalFiles:N0} ファイル / {FileSizeConverter.Format(totalBytes)}）"
                 : $"「{sourceDescription}」のタグ更新がある {items.Count:N0} 曲（{totalFiles:N0} ファイル / {FileSizeConverter.Format(totalBytes)}）";
             var queueNote = IsTransferring ? "\n※現在実行中の転送の後ろ（キュー末尾）に追加されます。" : "";
+            var backupNote = mtpFiles > 0
+                ? $"\n\n⚠ うち {mtpFiles:N0} ファイルは MTP 接続のため、置き換え前のファイルをプレイヤー上に残せません（元に戻せません）。" +
+                  "\n新しいファイルの書き込みとサイズの確認が済んでから古いファイルを削除します。"
+                : $"\n\n置き換え前のファイルは、プレイヤーのストレージ直下の「{FileSystemDeviceStorage.BackupFolderName}」フォルダへ退避します（不要になったら手動で削除してください）。";
 
             if (!Dialogs.Confirm(
                 $"{header}をプレイヤー上の既存ファイルへ同期（置換）しますか？\n" +
-                $"（連番ファイルは作らず、元の保存場所を検証しながら安全に更新します）{queueNote}",
-                "タグ更新のプレイヤー同期確認"))
+                $"（連番ファイルは作らず、新しいファイルを書き込んで確認してから差し替えます）{backupNote}{queueNote}",
+                "タグ更新のプレイヤー同期確認", warning: mtpFiles > 0))
                 return Task.CompletedTask;
         }
 
