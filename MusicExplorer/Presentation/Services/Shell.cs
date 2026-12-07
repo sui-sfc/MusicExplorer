@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using MusicExplorer.Infrastructure;
 
 namespace MusicExplorer.Presentation.Services;
 
@@ -67,6 +68,11 @@ public static partial class Shell
     public static void SendToRecycleBin(string filePath)
     {
         if (!File.Exists(filePath)) throw new FileNotFoundException("ファイルが見つかりません", filePath);
+
+        // 転送やタグ書き込みなど他の処理がこのファイルを使っている間はごみ箱へ送らない（UI を止めないよう待たずに判定）
+        if (!FileAccessGate.Shared.TryLock([filePath], out var fileLock))
+            throw new IOException($"このファイルは他の処理（プレイヤー転送・タグ書き込みなど）で使用中のため、今はごみ箱へ送れません。処理の完了後にもう一度お試しください: {filePath}");
+        using var _ = fileLock;
 
         var full = Path.GetFullPath(filePath);
         if (full.StartsWith(@"\\", StringComparison.Ordinal))

@@ -52,23 +52,38 @@ public sealed class FileOperator : IFileOperator
     private const int BufferSize = 1 << 20; // 1 MB
     private readonly ConcurrentDictionary<string, byte> _createdDirs = new(PathUtil.Comparer);
 
-    public Task<FileOpResult> CopyAsync(string sourcePath, string destPath, bool verify,
-        string? knownSourceHash = null, CancellationToken cancellationToken = default) =>
-        CopyCoreAsync(sourcePath, destPath, verify, knownSourceHash, skipIdentical: true, flushToDisk: false, cancellationToken);
+    // 他の処理（タグ書き込み・転送など）が同じファイルを触っている間は、そのファイルだけ順番を待つ
+    private static FileAccessGate Gate => FileAccessGate.Shared;
+
+    public async Task<FileOpResult> CopyAsync(string sourcePath, string destPath, bool verify,
+        string? knownSourceHash = null, CancellationToken cancellationToken = default)
+    {
+        using var _ = await Gate.LockAsync([sourcePath, destPath], cancellationToken).ConfigureAwait(false);
+        return await CopyCoreAsync(sourcePath, destPath, verify, knownSourceHash, skipIdentical: true, flushToDisk: false, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     public async Task<FileOpResult> MoveAsync(string sourcePath, string destPath, bool verify,
-        string? knownSourceHash = null, CancellationToken cancellationToken = default, bool fastCrossVolume = false) =>
-        await MoveCoreAsync(sourcePath, destPath, verify, knownSourceHash, skipIdentical: true, fastCrossVolume, cancellationToken)
+        string? knownSourceHash = null, CancellationToken cancellationToken = default, bool fastCrossVolume = false)
+    {
+        using var _ = await Gate.LockAsync([sourcePath, destPath], cancellationToken).ConfigureAwait(false);
+        return await MoveCoreAsync(sourcePath, destPath, verify, knownSourceHash, skipIdentical: true, fastCrossVolume, cancellationToken)
             .ConfigureAwait(false);
+    }
 
-    public Task<FileOpResult> MoveToTrashAsync(string sourcePath, string trashDirectory,
-        CancellationToken cancellationToken = default) =>
-        MoveCoreAsync(sourcePath, Path.Combine(trashDirectory, Path.GetFileName(sourcePath)),
-            verify: true, knownSourceHash: null, skipIdentical: false, fastCrossVolume: false, cancellationToken);
+    public async Task<FileOpResult> MoveToTrashAsync(string sourcePath, string trashDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        var dest = Path.Combine(trashDirectory, Path.GetFileName(sourcePath));
+        using var _ = await Gate.LockAsync([sourcePath, dest], cancellationToken).ConfigureAwait(false);
+        return await MoveCoreAsync(sourcePath, dest,
+            verify: true, knownSourceHash: null, skipIdentical: false, fastCrossVolume: false, cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<FileOpResult> ReplaceAsync(string sourcePath, string existingDestPath, string backupPath, bool verify,
         CancellationToken cancellationToken = default)
     {
+        using var _ = await Gate.LockAsync([sourcePath, existingDestPath, backupPath], cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         EnsureDirectory(existingDestPath);
         var srcInfo = new FileInfo(sourcePath);
@@ -148,6 +163,7 @@ public sealed class FileOperator : IFileOperator
     public async Task<FileOpResult> WriteNewFileAsync(byte[] content, string destPath, bool verify,
         bool skipIfDestinationExists = true, CancellationToken cancellationToken = default)
     {
+        using var _ = await Gate.LockAsync(destPath, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         EnsureDirectory(destPath);
         var hash = FileHasher.ComputeBytes(content);

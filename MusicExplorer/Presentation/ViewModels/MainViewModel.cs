@@ -136,7 +136,8 @@ public sealed class MainViewModel : ViewModelBase
         ReplayGainAnalyzer replayGainAnalyzer,
         MusicBrainzClient musicBrainzClient,
         VocaDbClient vocaDbClient,
-        LrclibClient lrclibClient)
+        LrclibClient lrclibClient,
+        CustomLyricsService customLyricsService)
     {
         _useCase = useCase;
         _pathResolver = pathResolver;
@@ -147,6 +148,7 @@ public sealed class MainViewModel : ViewModelBase
 
         Statistics = new StatisticsViewModel();
         Library = new LibraryViewModel(libraryService, preferences);
+        Library.ConnectCustomLyrics(customLyricsService, undoService);
         Preferences = preferences;
         Settings = new SettingsViewModel(Preferences);
         ApplyPreferences(Preferences);
@@ -161,8 +163,7 @@ public sealed class MainViewModel : ViewModelBase
             getVerifyCopies: () => VerifyCopies,
             setInputDirectory: dir => InputDirectory = dir,
             appendLogs: AppendLogsSafe,
-            reportActivity: ReportExternalActivity,
-            canStartExclusive: CanStartExclusiveOperation);
+            reportActivity: ReportExternalActivity);
 
         TagManager = new TagManagerViewModel(
             libraryService,
@@ -175,7 +176,6 @@ public sealed class MainViewModel : ViewModelBase
             reloadLibraryCallback: () => Library.ReloadAsync(),
             appendLogs: AppendLogsSafe,
             reportActivity: ReportExternalActivity,
-            canStartExclusive: CanStartExclusiveOperation,
             preferences: Preferences,
             openLibraryTabCallback: () => OpenLibraryTabRequested?.Invoke(this, EventArgs.Empty));
 
@@ -189,7 +189,6 @@ public sealed class MainViewModel : ViewModelBase
             reloadLibraryCallback: () => Library.ReloadAsync(),
             appendLogs: AppendLogsSafe,
             reportActivity: ReportExternalActivity,
-            canStartExclusive: CanStartExclusiveOperation,
             notifyTagHistoryChanged: () =>
             {
                 TagManager.MarkDirty();
@@ -213,8 +212,7 @@ public sealed class MainViewModel : ViewModelBase
             openPlayerTabCallback: () => OpenPlayerTabRequested?.Invoke(this, EventArgs.Empty),
             openTagManagerTabCallback: () => OpenTagManagerTabRequested?.Invoke(this, EventArgs.Empty),
             undoTagEditCallback: () => TagManager.UndoLastTagBatchAsync(),
-            canUndoTagEdit: () => !IsAnyTaskRunning && TagManager.CanUndoTagEdit,
-            canStartExclusive: CanStartExclusiveOperation);
+            canUndoTagEdit: () => !TagManager.IsBusy && TagManager.CanUndoTagEdit);
         Library.OpenInTagManagerRequested += async (_, req) =>
         {
             OpenTagManagerTabRequested?.Invoke(this, EventArgs.Empty);
@@ -242,14 +240,14 @@ public sealed class MainViewModel : ViewModelBase
         AssetsView = CollectionViewSource.GetDefaultView(Assets);
         AssetsView.Filter = FilterAsset;
 
-        StartCommand                = new AsyncRelayCommand(StartAsync, () => !IsAnyTaskRunning);
+        StartCommand                = new AsyncRelayCommand(StartAsync, () => !IsRunning);
         StopCommand                 = new RelayCommand(Stop, () => IsRunning);
         StopAnyCommand              = new RelayCommand(StopAll, () => IsAnyTaskRunning);
         ToggleThemeCommand          = new RelayCommand(ToggleTheme);
         OpenSettingsTabCommand      = new RelayCommand(() => OpenSettingsTabRequested?.Invoke(this, EventArgs.Empty));
         OpenPreferencesFileCommand  = new RelayCommand(OpenPreferencesFile);
         UndoLastRunCommand          = new AsyncRelayCommand(UndoLastRunAsync, CanUndoLastRun);
-        UndoRunCommand              = new AsyncRelayCommand(UndoSpecificRunAsync, p => !IsAnyTaskRunning && p is RunHistoryItem { CanUndo: true });
+        UndoRunCommand              = new AsyncRelayCommand(UndoSpecificRunAsync, p => !IsRunning && p is RunHistoryItem { CanUndo: true });
         BrowseInputCommand          = new RelayCommand(() => { if (Dialogs.PickFolder("整理する音楽フォルダを選択", InputDirectory) is { } d) InputDirectory = d; });
         BrowseOutputCommand         = new RelayCommand(() => { if (Dialogs.PickFolder("保存先フォルダを選択", OutputDirectory) is { } d) OutputDirectory = d; });
         BrowseTrashCommand          = new RelayCommand(() => { if (Dialogs.PickFolder("重複の退避先フォルダを選択", TrashDirectory) is { } d) TrashDirectory = d; });
@@ -677,15 +675,6 @@ public sealed class MainViewModel : ViewModelBase
             nameof(ActivityPercentText));
     }
 
-    private bool CanStartExclusiveOperation()
-    {
-        if (!IsAnyTaskRunning) return true;
-        Dialogs.Info(
-            "別の処理（整理・プレイヤー転送・タグ編集・健康診断）が実行中です。\n完了または中断してからお試しください。",
-            "処理を実行中");
-        return false;
-    }
-
     public void StopAll()
     {
         Stop();
@@ -699,7 +688,7 @@ public sealed class MainViewModel : ViewModelBase
     /// <summary>ライブラリタブからフォルダを選んで直接スキャン（DRY_RUN）し、ライブラリへ登録して表示する</summary>
     public async Task ScanFolderToLibraryAsync()
     {
-        if (!CanStartExclusiveOperation()) return;
+        if (IsRunning) return;
         var picked = Dialogs.PickFolder("ライブラリへ読み込む音楽フォルダを選択", InputDirectory);
         if (string.IsNullOrWhiteSpace(picked)) return;
 
@@ -715,7 +704,7 @@ public sealed class MainViewModel : ViewModelBase
 
     public async Task StartAsync()
     {
-        if (!CanStartExclusiveOperation()) return;
+        if (IsRunning) return;
         if (!string.IsNullOrEmpty(OrganizeYearFilterError))
         {
             Dialogs.Error(OrganizeYearFilterError, "発売年フィルタを確認してください");
@@ -816,6 +805,12 @@ public sealed class MainViewModel : ViewModelBase
             TaskbarState = TaskbarItemProgressState.None;
             StatusMessage = "処理を中断しました";
             ProgressMessage = "中断しました";
+        }
+        catch (FileReservationConflictException ex)
+        {
+            TaskbarState = TaskbarItemProgressState.None;
+            StatusMessage = "同じファイルを使う処理が実行中のため、整理を始めませんでした";
+            Dialogs.Info(ex.Message, FileReservations.ConflictTitle);
         }
         catch (Exception ex)
         {
@@ -940,7 +935,7 @@ public sealed class MainViewModel : ViewModelBase
     }
 
     private bool CanUndoLastRun() =>
-        !IsAnyTaskRunning && Statistics.History.Any(h => h.CanUndo);
+        !IsRunning && Statistics.History.Any(h => h.CanUndo);
 
     private async Task UndoLastRunAsync()
     {
@@ -950,7 +945,7 @@ public sealed class MainViewModel : ViewModelBase
 
     private async Task UndoSpecificRunAsync(object? param)
     {
-        if (!CanStartExclusiveOperation()) return;
+        if (IsRunning) return;
         if (param is not RunHistoryItem item || !item.CanUndo || item.Record.RunId == null) return;
         if (!Dialogs.Confirm(
             $"実行（{item.RunAt} / {item.Mode} / 操作 {item.Record.OperationCount:N0} 件）を元に戻しますか？\n\n・コピーおよび自動書き出ししたファイルは、内容が変わっていないものだけ削除されます\n・移動したファイルは元の場所へ戻されます",
@@ -978,6 +973,11 @@ public sealed class MainViewModel : ViewModelBase
         {
             StatusMessage = "取り消しを中断しました";
             Dialogs.Info("取り消し処理を中断しました。", "中断");
+        }
+        catch (FileReservationConflictException ex)
+        {
+            StatusMessage = "同じファイルを使う処理が実行中のため、取り消しを始めませんでした";
+            Dialogs.Info(ex.Message, FileReservations.ConflictTitle);
         }
         catch (Exception ex)
         {
@@ -1155,6 +1155,8 @@ public sealed class MainViewModel : ViewModelBase
         if (Preferences.ConfirmBeforeDestructiveOperation
             && !Dialogs.Confirm($"次の重複ファイルを Windows のごみ箱へ送りますか？\n\n{file.Path}", "ごみ箱へ移動"))
             return;
+        using var reservation = FileReservations.TryReserve("重複のごみ箱移動", FileAccessKind.Relocate, [file.Path]);
+        if (reservation == null) return;
         try
         {
             Shell.SendToRecycleBin(file.Path);
@@ -1173,6 +1175,8 @@ public sealed class MainViewModel : ViewModelBase
         if (Preferences.ConfirmBeforeDestructiveOperation
             && !Dialogs.Confirm($"余分な重複ファイル {targets.Count:N0} 件をすべて Windows のごみ箱へ送りますか？\n（ごみ箱から元に戻せます）", "重複をごみ箱へ", warning: true))
             return;
+        using var reservation = FileReservations.TryReserve("重複のごみ箱移動", FileAccessKind.Relocate, targets.Select(t => t.Path));
+        if (reservation == null) return;
 
         int ok = 0, ng = 0;
         foreach (var f in targets)

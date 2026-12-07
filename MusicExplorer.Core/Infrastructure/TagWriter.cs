@@ -26,6 +26,7 @@ public sealed partial class AtlTagWriter : ITagWriter
 
     public TagSnapshot ReadSnapshot(string audioPath)
     {
+        using var fileLock = FileAccessGate.Shared.Lock(audioPath);
         var extracted = AtlMetadataExtractor.ExtractOne(audioPath).Data;
         string? trackPeak = null;
         string? albumPeak = null;
@@ -72,6 +73,8 @@ public sealed partial class AtlTagWriter : ITagWriter
 
     public bool ApplyPatch(string audioPath, TagPatch patch, bool onlyFillEmpty = false)
     {
+        // 転送・整理など他の処理が同じファイルを読み書きしている間は、そのファイルだけ順番を待つ
+        using var fileLock = FileAccessGate.Shared.Lock(audioPath);
         if (!patch.HasAnyTagField || !File.Exists(audioPath)) return false;
 
         var track = new Track(audioPath);
@@ -188,6 +191,7 @@ public sealed partial class AtlTagWriter : ITagWriter
 
     public bool RestoreSnapshot(string audioPath, TagSnapshot snapshot)
     {
+        using var fileLock = FileAccessGate.Shared.Lock(audioPath);
         if (!File.Exists(audioPath)) return false;
 
         var track = new Track(audioPath);

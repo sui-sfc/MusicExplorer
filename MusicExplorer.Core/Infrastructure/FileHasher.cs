@@ -22,6 +22,7 @@ public static class FileHasher
 
     public static async Task<string> ComputePartialAsync(string path, CancellationToken ct = default)
     {
+        using var fileLock = await FileAccessGate.Shared.LockAsync(path, ct).ConfigureAwait(false);
         var buffer = ArrayPool<byte>.Shared.Rent(PartialHashBytes);
         try
         {
@@ -43,6 +44,7 @@ public static class FileHasher
 
     public static async Task<string> ComputeFullAsync(string path, CancellationToken ct = default)
     {
+        using var fileLock = await FileAccessGate.Shared.LockAsync(path, ct).ConfigureAwait(false);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(FullBufferSize);
         try

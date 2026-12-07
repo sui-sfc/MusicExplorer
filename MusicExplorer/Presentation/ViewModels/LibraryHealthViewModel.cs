@@ -131,7 +131,6 @@ public sealed class LibraryHealthViewModel : ViewModelBase
     private readonly Func<Task> _reloadLibraryCallback;
     private readonly Action<IReadOnlyList<LogEntry>> _appendLogs;
     private readonly Action<string?, double, double, bool>? _reportActivity;
-    private readonly Func<bool>? _canStartExclusive;
     private readonly Action? _notifyTagHistoryChanged;
     private readonly UserPreferences? _preferences;
 
@@ -170,7 +169,6 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         Func<Task> reloadLibraryCallback,
         Action<IReadOnlyList<LogEntry>> appendLogs,
         Action<string?, double, double, bool>? reportActivity = null,
-        Func<bool>? canStartExclusive = null,
         Action? notifyTagHistoryChanged = null,
         UserPreferences? preferences = null)
     {
@@ -183,7 +181,6 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         _reloadLibraryCallback = reloadLibraryCallback;
         _appendLogs = appendLogs;
         _reportActivity = reportActivity;
-        _canStartExclusive = canStartExclusive;
         _notifyTagHistoryChanged = notifyTagHistoryChanged;
         _preferences = preferences;
 
@@ -422,7 +419,6 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
     private async Task PruneQualityDuplicatesAsync(bool useTrashFolder)
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var targets = QualityDupRows.Where(r => r.IsSelected && File.Exists(r.CurrentPath)).ToList();
         if (targets.Count == 0) return;
 
@@ -442,6 +438,10 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             "※ 上位音質のファイルはそのまま残ります。",
             "音質足切り整理の確認", warning: true))
             return;
+
+        using var reservation = FileReservations.TryReserve("音質足切り整理", FileAccessKind.Relocate,
+            targets.Select(r => r.CurrentPath), useTrashFolder && trashDir != null ? [trashDir] : null);
+        if (reservation == null) return;
 
         BeginBusy();
         var cts = ReplaceCts();
@@ -498,7 +498,6 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
     private async Task ApplySeriesAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = SeriesRows.Where(r => r.IsSelected && !string.IsNullOrWhiteSpace(r.TargetSeries)).ToList();
         if (selected.Count == 0) return;
 
@@ -556,7 +555,6 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
     private async Task FixMojibakeAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = MojibakeRows.Where(r => r.IsSelected).ToList();
         if (selected.Count == 0) return;
 
@@ -605,7 +603,6 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
     private async Task AnalyzeReplayGainAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = ReplayGainRows.Where(r => r.IsSelected).Select(r => r.Track).ToList();
         if (selected.Count == 0) return;
 

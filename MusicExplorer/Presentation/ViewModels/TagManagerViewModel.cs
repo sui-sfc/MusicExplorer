@@ -507,7 +507,6 @@ public sealed class TagManagerViewModel : ViewModelBase
     private readonly Func<Task> _reloadLibraryCallback;
     private readonly Action<IReadOnlyList<LogEntry>> _appendLogs;
     private readonly Action<string?, double, double, bool>? _reportActivity;
-    private readonly Func<bool>? _canStartExclusive;
     private readonly UserPreferences? _preferences;
     private readonly Action? _openLibraryTabCallback;
 
@@ -564,7 +563,6 @@ public sealed class TagManagerViewModel : ViewModelBase
         Func<Task> reloadLibraryCallback,
         Action<IReadOnlyList<LogEntry>> appendLogs,
         Action<string?, double, double, bool>? reportActivity = null,
-        Func<bool>? canStartExclusive = null,
         UserPreferences? preferences = null,
         Action? openLibraryTabCallback = null)
     {
@@ -578,7 +576,6 @@ public sealed class TagManagerViewModel : ViewModelBase
         _reloadLibraryCallback = reloadLibraryCallback;
         _appendLogs = appendLogs;
         _reportActivity = reportActivity;
-        _canStartExclusive = canStartExclusive;
         _preferences = preferences;
         _openLibraryTabCallback = openLibraryTabCallback;
 
@@ -1234,7 +1231,6 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task ApplyCreditsAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selectedRows = CreditPreviews.Where(r => r.IsSelected && r.HasChanges).ToList();
         var targets = selectedRows
             .Select(r => (r.LocalTrack.Asset, r.LocalTrack.CurrentPath, r.BuildTagPatch()))
@@ -1340,7 +1336,6 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task ApplyVariantsAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = VariantRows.Where(r => r.IsSelected && !string.IsNullOrWhiteSpace(r.TargetValue)).ToList();
         if (selected.Count == 0) return;
 
@@ -1440,7 +1435,6 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task ApplyAlbumArtistsAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selected = AlbumArtistRows.Where(r => r.IsSelected && !string.IsNullOrWhiteSpace(r.TargetAlbumArtist)).ToList();
         if (selected.Count == 0) return;
 
@@ -1553,7 +1547,6 @@ public sealed class TagManagerViewModel : ViewModelBase
         bool confirm = false)
     {
         if (IsBusy) return null;
-        if (_canStartExclusive != null && !_canStartExclusive()) return null;
 
         var existing = rawTracks.Where(t => t.Exists).ToList();
         if (existing.Count == 0)
@@ -1653,7 +1646,6 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private async Task DownloadLyricsAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var selectedRows = LyricsRows.Where(r => r.IsSelected).ToList();
         if (selectedRows.Count == 0) return;
 
@@ -1724,7 +1716,6 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     public async Task UndoLastTagBatchAsync()
     {
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         if (!CanUndoTagEdit)
         {
             StatusText = "元に戻せるタグ変更はありません。";

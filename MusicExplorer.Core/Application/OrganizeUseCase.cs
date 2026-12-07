@@ -111,6 +111,17 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         IProgress<LogEntry>? liveLog,
         CancellationToken ct)
     {
+        // 同じファイルを移動・書き換えする他の処理（プレイヤー転送・タグ書き込みなど）と重なる場合だけ止める。
+        // 重ならなければ並行して実行できる。
+        //   MOVE: 入力フォルダの曲がなくなるので「移動」。それ以外も、ライブラリの記録を更新するので「書き換え」として扱う。
+        var scopeDirs = new List<string> { s.InputDirectory };
+        if (s.Mode != OperationMode.DryRun)
+            scopeDirs.AddRange(new[] { s.OutputDirectory, s.TrashDirectory }.Where(d => !string.IsNullOrWhiteSpace(d)));
+        using var reservation = FileAccessGate.Shared.Reserve(
+            $"整理（{ModeLabel(s.Mode)}）",
+            s.Mode == OperationMode.Move ? FileAccessKind.Relocate : FileAccessKind.Write,
+            files: null,
+            directories: scopeDirs);
         var ctx = new RunContext { Settings = s, Progress = progress, LiveLog = liveLog };
         var sw = Stopwatch.StartNew();
         var startedAt = DateTime.Now;

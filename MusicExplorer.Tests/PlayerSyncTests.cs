@@ -417,4 +417,74 @@ public sealed class PlayerSyncTests
         Assert.Equal(new byte[] { 7 }, File.ReadAllBytes(backup));
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(dest)!, "*.tmp"));
     }
+
+    [Fact]
+    public async Task RecompareWithChanges_MatchesFullRescan_AfterTransferTagSyncAndMoveBack()
+    {
+        using var tmp = new TempDir();
+        var pcLib = tmp.Combine("pc_lib");
+        var sdDir = tmp.Combine("dap_microsd");
+        var albDir = Path.Combine(pcLib, "Artist", "2024 - Album");
+        var wav1 = AudioTestFactory.CreateTaggedWav(Path.Combine(albDir, "01 - One.wav"),
+            title: "One", artist: "Artist", albumArtist: "Artist", album: "Album", year: 2024, sampleSeed: 41);
+        AudioTestFactory.CreateTaggedWav(Path.Combine(albDir, "02 - Two.wav"),
+            title: "Two", artist: "Artist", albumArtist: "Artist", album: "Album", year: 2024, sampleSeed: 42);
+        File.WriteAllText(Path.Combine(albDir, "01 - One.lrc"), "[00:01.00] One\n", Encoding.UTF8);
+        Directory.CreateDirectory(Path.Combine(sdDir, "MUSIC"));
+
+        var (useCase, assets, journal, history, _) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+        await useCase.ExecuteAsync(new AppSettings { InputDirectory = pcLib, OutputDirectory = "", Mode = OperationMode.DryRun });
+        var tracks = await new LibraryService(assets, new Normalizer(), new AtlMetadataExtractor()).LoadAsync();
+        var sd = FileSystemDeviceStorage.FromFolder(sdDir, "microSD", DeviceStorageKind.MicroSd, "DAP", "MUSIC");
+        var sync = new PlayerSyncService(new PathResolver(new Normalizer()), journal);
+
+        // 起動時の照合（プレイヤーは空）
+        var summary = await sync.CompareAsync(tracks, [sd], pcLib);
+        Assert.Equal(2, summary.NotTransferredCount);
+
+        void AssertSame(PlayerComparisonSummary expected, PlayerComparisonSummary actual)
+        {
+            Assert.Equal(expected.TransferredCount, actual.TransferredCount);
+            Assert.Equal(expected.NeedsUpdateCount, actual.NeedsUpdateCount);
+            Assert.Equal(expected.NotTransferredCount, actual.NotTransferredCount);
+            Assert.Equal(expected.DeviceOnlyCount, actual.DeviceOnlyCount);
+            Assert.Equal(expected.TotalDeviceTracks, actual.TotalDeviceTracks);
+            Assert.Equal(expected.TrackCountByStorage[sd.Info.Id], actual.TrackCountByStorage[sd.Info.Id]);
+            Assert.Equal(
+                expected.Items.Select(i => (i.LocationPath, i.SyncStatus)).OrderBy(x => x.LocationPath),
+                actual.Items.Select(i => (i.LocationPath, i.SyncStatus)).OrderBy(x => x.LocationPath));
+        }
+
+        // 1) 転送 → 再スキャンせず差分だけで照合しても、全体を再スキャンした結果と同じ
+        var changes = new DeviceFileChanges();
+        await sync.TransferLibraryToStorageAsync(tracks, sd, pcLib, includeCompanions: true, verifyCopies: true, changes: changes);
+        summary = PlayerSyncService.RecompareWithChanges(tracks, summary, changes, pcLib);
+        Assert.Equal(2, summary.TransferredCount);
+        AssertSame(await sync.CompareAsync(tracks, [sd], pcLib), summary);
+
+        // 2) PC 側でタグを編集 → タグ更新ありになり、同期後は転送済みに戻る（どちらも再スキャンと一致）
+        Assert.True(new AtlTagWriter().ApplyPatch(wav1, new TagPatch { Title = "One (Remastered Edition Title)" }, onlyFillEmpty: false));
+        File.SetLastWriteTimeUtc(wav1, DateTime.UtcNow.AddSeconds(30));
+        summary = PlayerSyncService.RecompareWithChanges(tracks, summary, changes, pcLib);
+        Assert.Equal(1, summary.NeedsUpdateCount);
+        AssertSame(await sync.CompareAsync(tracks, [sd], pcLib), summary);
+
+        var outdated = summary.Items.Single(i => i.SyncStatus == DeviceSyncStatus.NeedsUpdate);
+        await sync.SyncUpdatedTracksAsync(
+            [(outdated.LibraryTrack!, outdated.Presence.OutdatedMatches)],
+            new Dictionary<string, IDeviceStorage>(StringComparer.OrdinalIgnoreCase) { [sd.Info.Id] = sd },
+            includeCompanions: true, verifyCopies: true, changes: changes);
+        summary = PlayerSyncService.RecompareWithChanges(tracks, summary, changes, pcLib);
+        Assert.Equal(0, summary.NeedsUpdateCount);
+        AssertSame(await sync.CompareAsync(tracks, [sd], pcLib), summary);
+
+        // 3) プレイヤーから PC へ移動した曲は、プレイヤー上から消えた扱いになる
+        var devFile = summary.AllDeviceFiles.Single(f => f.FileName == "02 - Two.wav");
+        await sync.CopyFromStorageToPcAsync(sd, [devFile], tmp.Combine("pulled"), includeCompanions: true, verifyCopies: true,
+            moveSource: true, changes: changes);
+        summary = PlayerSyncService.RecompareWithChanges(tracks, summary, changes, pcLib);
+        Assert.Equal(1, summary.NotTransferredCount);
+        AssertSame(await sync.CompareAsync(tracks, [sd], pcLib), summary);
+    }
 }

@@ -114,6 +114,7 @@ public sealed class MetadataEnrichmentService
         CancellationToken cancellationToken = default) =>
         Task.Run(async () =>
         {
+            using var reservation = FileAccessGate.Shared.Reserve(summary, FileAccessKind.Write, targets.Select(t => t.CurrentPath));
             var batchId = Guid.NewGuid().ToString("N");
             var messages = new List<string>();
             int updated = 0, skipped = 0, failed = 0;
@@ -176,6 +177,7 @@ public sealed class MetadataEnrichmentService
             var records = _tagHistory.GetBatch(batchId);
             if (records.Count == 0)
                 return new TagUndoResult(batchId, 0, 0, ["対象の変更レコードがありません。"]);
+            using var reservation = FileAccessGate.Shared.Reserve("タグ変更の取り消し", FileAccessKind.Write, records.Select(r => r.FilePath));
 
             int restored = 0, failed = 0;
             var messages = new List<string>();
@@ -257,6 +259,7 @@ public sealed class MetadataEnrichmentService
         CancellationToken cancellationToken = default) =>
         Task.Run(async () =>
         {
+            using var reservation = FileAccessGate.Shared.Reserve("歌詞のダウンロード", FileAccessKind.Write, tracks.Select(t => t.CurrentPath));
             var runId = Guid.NewGuid().ToString("N");
             var results = new List<LyricsDownloadItemResult>(tracks.Count);
             int syncedCount = 0, plainCount = 0, skipped = 0, notFound = 0, failed = 0;
@@ -373,6 +376,7 @@ public sealed class MetadataEnrichmentService
         CancellationToken cancellationToken = default) =>
         Task.Run(async () =>
         {
+            using var reservation = FileAccessGate.Shared.Reserve("ReplayGain の書き込み", FileAccessKind.Write, tracks.Select(t => t.CurrentPath));
             var batchId = Guid.NewGuid().ToString("N");
             var messages = new List<string>();
             int updated = 0, skipped = 0, failed = 0, done = 0;

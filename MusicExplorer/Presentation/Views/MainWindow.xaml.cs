@@ -43,6 +43,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         LibraryList.SizeChanged += (_, e) => _vm.Library.SetAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
         LibraryList.PreviewMouseDown += (_, _) => LibraryList.Focus();
         LibraryList.PreviewKeyDown += OnLibraryKeyDown;
+        PlayerAlbumList.SizeChanged += (_, e) => _vm.Player.SetAlbumAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
         PreviewKeyDown += OnWindowPreviewKeyDown;
         MainTabs.SelectionChanged += (_, e) =>
         {
