@@ -492,5 +492,7 @@ public class BugFixRegressionTests
             => Task.FromResult(new FileOpResult(localDestPath, FileOpOutcome.Done, null));
         public Task DeleteFromDeviceAsync(string deviceFullPath, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
+        public Task<FileOpResult> ReplaceOnDeviceAsync(string localSourcePath, string existingDeviceFilePath, bool verifyCopies = true, CancellationToken cancellationToken = default)
+            => Task.FromResult(new FileOpResult(existingDeviceFilePath, FileOpOutcome.Done, null));
     }
 }

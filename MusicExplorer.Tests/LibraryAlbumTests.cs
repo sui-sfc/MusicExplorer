@@ -75,6 +75,46 @@ public class LibraryAlbumTests
     }
 
     [Fact]
+    public void LibraryAlbum_LyricsStatsAndOnlyWithoutLyricsFilter_HandleSyncedPlainAndOffVocal()
+    {
+        var lrcTrack = Track(P("A", "Single", "01.flac"), "Single", "A", 1, title: "Song A")
+            with { LyricsFilePath = P("A", "Single", "01.lrc") };
+        var txtTrack = Track(P("A", "Single", "02.flac"), "Single", "A", 2, title: "Song B")
+            with { LyricsFilePath = P("A", "Single", "02.txt") };
+        var missingVocal = Track(P("A", "Single", "03.flac"), "Single", "A", 3, title: "Song C");
+        var offVocal = Track(P("A", "Single", "04 - Off Vocal.flac"), "Single", "A", 4, title: "Song A (Off Vocal)");
+
+        var all = new[] { lrcTrack, txtTrack, missingVocal, offVocal };
+
+        Assert.True(lrcTrack.HasSyncedLyrics);
+        Assert.False(txtTrack.HasSyncedLyrics);
+        Assert.True(txtTrack.HasAnyLyrics);
+        Assert.False(missingVocal.HasAnyLyrics);
+
+        var album = Assert.Single(LibraryService.GroupByAlbum(all));
+        Assert.Equal(2, album.LyricsTrackCount);
+        Assert.Equal(3, album.VocalTrackCount);
+        Assert.Equal(1, album.MissingLyricsTrackCount);
+        Assert.False(album.HasAllVocalLyrics);
+
+        var onlyMissing = LibraryService.Filter(all, new LibraryCriteria { OnlyWithoutLyrics = true });
+        Assert.Equal(["Song C", "Song A (Off Vocal)"], onlyMissing.Select(t => t.Title));
+
+        var onlyMissingVocal = LibraryService.Filter(all, new LibraryCriteria { OnlyWithoutLyrics = true, HideOffVocal = true });
+        Assert.Equal(["Song C"], onlyMissingVocal.Select(t => t.Title));
+
+        // 最後のボーカル曲にも歌詞が揃えば HasAllVocalLyrics == true（Off Vocal に歌詞が無くても完了扱い）
+        var completedAlbum = Assert.Single(LibraryService.GroupByAlbum([
+            lrcTrack,
+            txtTrack,
+            missingVocal with { LyricsFilePath = P("A", "Single", "03.lrc") },
+            offVocal,
+        ]));
+        Assert.Equal(0, completedAlbum.MissingLyricsTrackCount);
+        Assert.True(completedAlbum.HasAllVocalLyrics);
+    }
+
+    [Fact]
     public async Task Extractor_Cancelled_ReturnsWhatWasReadWithoutThrowing()
     {
         using var cts = new CancellationTokenSource();

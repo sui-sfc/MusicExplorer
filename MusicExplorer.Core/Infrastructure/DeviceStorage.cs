@@ -34,6 +34,13 @@ public interface IDeviceStorage
     Task DeleteFromDeviceAsync(
         string deviceFilePath,
         CancellationToken cancellationToken = default);
+
+    /// <summary>タグ更新同期のため、プレイヤー上の既存ファイルをローカルの新しいファイルで安全に置き換える</summary>
+    Task<FileOpResult> ReplaceOnDeviceAsync(
+        string localSourcePath,
+        string existingDeviceFilePath,
+        bool verifyCopies = true,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>接続中のオーディオプレイヤー・ストレージを検出するプロバイダ</summary>
@@ -191,6 +198,13 @@ public sealed class FileSystemDeviceStorage : IDeviceStorage
         }
         return Task.CompletedTask;
     }
+
+    public Task<FileOpResult> ReplaceOnDeviceAsync(
+        string localSourcePath,
+        string existingDeviceFilePath,
+        bool verifyCopies = true,
+        CancellationToken cancellationToken = default) =>
+        _fileOperator.ReplaceAsync(localSourcePath, existingDeviceFilePath, verifyCopies, cancellationToken);
 
     private static string ResolveMusicBase(string rootNorm, string musicSubFolder)
     {

@@ -29,6 +29,12 @@ public sealed record LibraryTrack(
     public string FileName => Path.GetFileName(CurrentPath);
     public bool HasAnyArt => CoverImagePath != null || Asset.Metadata?.HasEmbeddedArt == true;
     public bool HasAnyLyrics => LyricsFilePath != null || Asset.Metadata?.HasEmbeddedLyrics == true;
+    public bool HasSyncedLyrics =>
+        (LyricsFilePath != null && (LyricsFilePath.EndsWith(".lrc", StringComparison.OrdinalIgnoreCase)
+                                    || LyricsFilePath.EndsWith(".krc", StringComparison.OrdinalIgnoreCase)
+                                    || LyricsFilePath.EndsWith(".srt", StringComparison.OrdinalIgnoreCase)
+                                    || LyricsFilePath.EndsWith(".vtt", StringComparison.OrdinalIgnoreCase)))
+        || Asset.Metadata?.HasSyncedLyrics == true;
     public bool IsOffVocal => AudioFormats.IsOffVocalOrInstrumental(Title, FileName);
     public bool IsTvSize => AudioFormats.IsTvOrShortSize(Title, FileName);
     public string Series => string.IsNullOrWhiteSpace(Asset.Metadata?.Grouping) ? "" : Asset.Metadata!.Grouping!;
@@ -62,6 +68,10 @@ public sealed record LibraryAlbum(
     public long TotalBytes => Tracks.Sum(t => t.Asset.FileSize);
     public double TotalSeconds => Tracks.Sum(t => t.Asset.Metadata?.DurationSeconds ?? 0);
     public bool AnyExists => Tracks.Any(t => t.Exists);
+    public int LyricsTrackCount => Tracks.Count(t => t.HasAnyLyrics);
+    public int VocalTrackCount => Tracks.Count(t => t.Exists && !t.IsOffVocal);
+    public int MissingLyricsTrackCount => Tracks.Count(t => t.Exists && !t.HasAnyLyrics && !t.IsOffVocal);
+    public bool HasAllVocalLyrics => VocalTrackCount > 0 && MissingLyricsTrackCount == 0;
 }
 
 public enum LibrarySort
@@ -89,6 +99,7 @@ public sealed class LibraryCriteria
     public int? YearTo { get; init; }
     public string? Search { get; init; }
     public bool OnlyWithLyrics { get; init; }
+    public bool OnlyWithoutLyrics { get; init; }
     public bool OnlyWithoutArtwork { get; init; }
     public bool HideOffVocal { get; init; }
     public bool IncludeMissing { get; init; }
@@ -362,7 +373,7 @@ public sealed partial class LibraryService
     }
 
     /// <summary>曲のアルバムフォルダ（「Disc 1」「CD2」などのディスク別フォルダなら親フォルダ）</summary>
-    internal static string AlbumFolderOf(string trackPath)
+    public static string AlbumFolderOf(string trackPath)
     {
         var dir = Path.GetDirectoryName(trackPath) ?? "";
         var name = Path.GetFileName(dir.TrimEnd('\\', '/'));
@@ -392,6 +403,7 @@ public sealed partial class LibraryService
             && (c.YearFrom == null || (t.Year.HasValue && t.Year.Value >= c.YearFrom.Value))
             && (c.YearTo == null || (t.Year.HasValue && t.Year.Value <= c.YearTo.Value))
             && (!c.OnlyWithLyrics || t.HasAnyLyrics)
+            && (!c.OnlyWithoutLyrics || !t.HasAnyLyrics)
             && (!c.OnlyWithoutArtwork || !t.HasAnyArt)
             && (!c.HideOffVocal || !t.IsOffVocal)
             && (term == null

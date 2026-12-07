@@ -133,6 +133,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
     private readonly Action<string?, double, double, bool>? _reportActivity;
     private readonly Func<bool>? _canStartExclusive;
     private readonly Action? _notifyTagHistoryChanged;
+    private readonly UserPreferences? _preferences;
 
     private IReadOnlyList<LibraryTrack> _allTracks = [];
     private Dictionary<string, LibraryTrack> _trackByPath = new(PathUtil.Comparer);
@@ -157,6 +158,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
     private bool _onlyMissingReplayGain = true;
 
     public event EventHandler? BusyChanged;
+    public event EventHandler<IReadOnlyList<string>>? TracksTagsEdited;
 
     public LibraryHealthViewModel(
         LibraryService libraryService,
@@ -169,7 +171,8 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         Action<IReadOnlyList<LogEntry>> appendLogs,
         Action<string?, double, double, bool>? reportActivity = null,
         Func<bool>? canStartExclusive = null,
-        Action? notifyTagHistoryChanged = null)
+        Action? notifyTagHistoryChanged = null,
+        UserPreferences? preferences = null)
     {
         _libraryService = libraryService;
         _healthService = healthService;
@@ -182,6 +185,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         _reportActivity = reportActivity;
         _canStartExclusive = canStartExclusive;
         _notifyTagHistoryChanged = notifyTagHistoryChanged;
+        _preferences = preferences;
 
         ReloadCommand = new AsyncRelayCommand(ReloadAsync, () => !IsBusy);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
@@ -433,7 +437,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
         var actionDesc = useTrashFolder ? $"退避フォルダ ({trashDir}) へ移動" : "Windows のごみ箱へ送る";
         var totalSize = FileSizeConverter.Format(targets.Sum(r => r.Item.Track.Asset.FileSize));
-        if (!Dialogs.Confirm(
+        if ((_preferences?.ConfirmBeforeDestructiveOperation ?? true) && !Dialogs.Confirm(
             $"チェックした {targets.Count:N0} 曲（計 {totalSize}）を {actionDesc} してもよろしいですか？\n" +
             "※ 上位音質のファイルはそのまま残ります。",
             "音質足切り整理の確認", warning: true))
@@ -510,11 +514,12 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         }
         if (targets.Count == 0) return;
 
-        if (!Dialogs.Confirm(
+        if ((_preferences?.ConfirmBeforeHealthWrite ?? true) && !Dialogs.Confirm(
             $"{selected.Count:N0} アルバム（計 {targets.Count:N0} 曲）に作品・シリーズ名（Grouping タグ）を一括書き込みしますか？\n※ 変更前のタグは保存されるため Undo で元に戻せます。",
             "作品・シリーズ一括書き込みの確認"))
             return;
 
+        var editedPaths = targets.Select(t => t.CurrentPath).ToList();
         BeginBusy();
         var cts = ReplaceCts();
         try
@@ -531,6 +536,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             _notifyTagHistoryChanged?.Invoke();
             await ReloadAsync();
             await _reloadLibraryCallback();
+            if (res.UpdatedTracks > 0) TracksTagsEdited?.Invoke(this, editedPaths);
             StatusText = res.Messages.FirstOrDefault() ?? "作品・シリーズを書き込みました。";
         }
         catch (OperationCanceledException)
@@ -554,7 +560,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         var selected = MojibakeRows.Where(r => r.IsSelected).ToList();
         if (selected.Count == 0) return;
 
-        if (!Dialogs.Confirm(
+        if ((_preferences?.ConfirmBeforeHealthWrite ?? true) && !Dialogs.Confirm(
             $"チェックした {selected.Count:N0} 曲の文字化けタグを修復しますか？\n※ 変更前のタグは保存されるため Undo で元に戻せます。",
             "文字化け修復の確認"))
             return;
@@ -566,6 +572,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             var targets = selected
                 .Select(r => (r.Candidate.Track.Asset, r.Candidate.Track.CurrentPath, r.Candidate.FixedPatch))
                 .ToList();
+            var editedPaths = targets.Select(t => t.CurrentPath).ToList();
             var prog = new Progress<(int Done, int Total, string FileName)>(p =>
             {
                 var msg = $"文字化けタグ修復中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
@@ -578,6 +585,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             _notifyTagHistoryChanged?.Invoke();
             await ReloadAsync();
             await _reloadLibraryCallback();
+            if (res.UpdatedTracks > 0) TracksTagsEdited?.Invoke(this, editedPaths);
             StatusText = res.Messages.FirstOrDefault() ?? "文字化けタグを修復しました。";
         }
         catch (OperationCanceledException)
@@ -601,11 +609,12 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         var selected = ReplayGainRows.Where(r => r.IsSelected).Select(r => r.Track).ToList();
         if (selected.Count == 0) return;
 
-        if (!Dialogs.Confirm(
+        if ((_preferences?.ConfirmBeforeHealthWrite ?? true) && !Dialogs.Confirm(
             $"チェックした {selected.Count:N0} 曲の ReplayGain（EBU R128: トラック＆アルバム音量）を解析し、タグへ書き込みますか？\n※ 音声データ自体は一切劣化しません（タグ変更は Undo 可能）。",
             "ReplayGain 解析の確認"))
             return;
 
+        var editedPaths = selected.Select(t => t.CurrentPath).ToList();
         BeginBusy();
         var cts = ReplaceCts();
         try
@@ -623,6 +632,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             _notifyTagHistoryChanged?.Invoke();
             await ReloadAsync();
             await _reloadLibraryCallback();
+            if (res.UpdatedTracks > 0) TracksTagsEdited?.Invoke(this, editedPaths);
             StatusText = res.Messages.FirstOrDefault() ?? "ReplayGain 解析が完了しました。";
         }
         catch (OperationCanceledException)

@@ -34,6 +34,13 @@ public interface IFileOperator
     /// </summary>
     Task<FileOpResult> WriteNewFileAsync(byte[] content, string destPath, bool verify,
         bool skipIfDestinationExists = true, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// タグ同期など明示的な置換用途向け。一時ファイルへ書き出し・検証・タイムスタンプ複製を行ったうえで、
+    /// 既存ファイルを原子的に置換する（途中で失敗しても元の既存ファイルは傷つけない）。
+    /// </summary>
+    Task<FileOpResult> ReplaceAsync(string sourcePath, string existingDestPath, bool verify,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>上書きしないファイル操作の実装</summary>
@@ -55,6 +62,54 @@ public sealed class FileOperator : IFileOperator
         CancellationToken cancellationToken = default) =>
         MoveCoreAsync(sourcePath, Path.Combine(trashDirectory, Path.GetFileName(sourcePath)),
             verify: true, knownSourceHash: null, skipIdentical: false, fastCrossVolume: false, cancellationToken);
+
+    public async Task<FileOpResult> ReplaceAsync(string sourcePath, string existingDestPath, bool verify,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureDirectory(existingDestPath);
+        var srcInfo = new FileInfo(sourcePath);
+        long srcLength = srcInfo.Length;
+
+        var dir = Path.GetDirectoryName(existingDestPath) ?? ".";
+        var tmpPath = Path.Combine(dir, $".me_sync_{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            string copiedHash;
+            await using (var output = new FileStream(tmpPath, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = BufferSize,
+                Options = FileOptions.Asynchronous,
+                PreallocationSize = srcLength,
+            }))
+            {
+                copiedHash = await CopyWithHashAsync(sourcePath, output, cancellationToken).ConfigureAwait(false);
+                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            CopyTimestamps(srcInfo, tmpPath);
+
+            if (verify)
+            {
+                var written = await FileHasher.ComputeFullAsync(tmpPath, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(written, copiedHash, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException($"同期後の検証に失敗しました（内容が一致しません）: {existingDestPath}");
+            }
+
+            File.Move(tmpPath, existingDestPath, overwrite: true);
+            CopyTimestamps(srcInfo, existingDestPath);
+            return new FileOpResult(existingDestPath, FileOpOutcome.Done, copiedHash);
+        }
+        catch
+        {
+            TryDelete(tmpPath);
+            throw;
+        }
+    }
 
     public async Task<FileOpResult> WriteNewFileAsync(byte[] content, string destPath, bool verify,
         bool skipIfDestinationExists = true, CancellationToken cancellationToken = default)
@@ -380,8 +435,9 @@ public sealed class FileOperator : IFileOperator
 
     private static void CopyTimestamps(FileInfo source, string dest)
     {
+        if (OperatingSystem.IsWindows())
+            try { File.SetCreationTimeUtc(dest, source.CreationTimeUtc); } catch { }
         try { File.SetLastWriteTimeUtc(dest, source.LastWriteTimeUtc); } catch { }
-        try { File.SetCreationTimeUtc(dest, source.CreationTimeUtc); } catch { }
     }
 
     public static string Numbered(string path, int n)
