@@ -378,7 +378,8 @@ public sealed class FileAccessGate
     private static string? NormalizeKey(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
-        if (path.StartsWith("device:", StringComparison.Ordinal)) return path.TrimEnd('\\', '/');
+        // プレイヤー側（FAT / exFAT / MTP）は OS に関係なく大文字・小文字を区別しないので、小文字にそろえて比べる
+        if (path.StartsWith("device:", StringComparison.Ordinal)) return path.TrimEnd('\\', '/').ToLowerInvariant();
         try { return PathUtil.NormalizeDirectory(path); }
         catch { return path; }
     }
