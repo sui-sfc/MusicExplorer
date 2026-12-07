@@ -261,11 +261,29 @@ public sealed class TagManagementTests
             [t], fakeFetcher, skipIfAlreadyHasLyrics: false, preferSyncedLrc: true);
         Assert.Equal(0, dlAgain.DownloadedSynced);
         Assert.Equal(1, dlAgain.Skipped);
+
+        // ファイル名に Off Vocal を含む曲はフェッチャーを呼ばずスキップされること
+        var instWav = AudioTestFactory.CreateTaggedWav(
+            Path.Combine(lib, "02 - Opening (Off Vocal).wav"),
+            title: "紅蓮華", artist: "LiSA", albumArtist: "LiSA",
+            album: "鬼滅の刃", year: 2019, trackNumber: 2, sampleSeed: 56);
+        await useCase.ExecuteAsync(new AppSettings { InputDirectory = lib, OutputDirectory = "", Mode = OperationMode.DryRun });
+        var allTracks = await libSvc.LoadAsync();
+        var instTrack = Assert.Single(allTracks, x => x.CurrentPath == instWav);
+        var countingFetcher = new FakeLyricsFetcher("[00:01.00] dummy\n", "dummy\n");
+        var instRes = await enrich.DownloadLyricsBatchAsync([instTrack], countingFetcher, skipIfAlreadyHasLyrics: true, preferSyncedLrc: true);
+        Assert.Equal(0, countingFetcher.CallCount);
+        Assert.Equal(1, instRes.Skipped);
+        Assert.Equal(0, instRes.DownloadedSynced);
     }
 
     private sealed class FakeLyricsFetcher(string? synced, string? plain) : ILyricsFetcher
     {
-        public Task<LrclibResult?> FetchAsync(string title, string? artist, string? album, double durationSeconds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<LrclibResult?>(new LrclibResult(synced, plain, false, title, artist));
+        public int CallCount { get; private set; }
+        public Task<LrclibResult?> FetchAsync(string title, string? artist, string? album, double durationSeconds, CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult<LrclibResult?>(new LrclibResult(synced, plain, false, title, artist));
+        }
     }
 }

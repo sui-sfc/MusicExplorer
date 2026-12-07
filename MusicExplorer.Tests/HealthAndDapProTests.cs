@@ -269,6 +269,7 @@ public sealed class HealthAndDapProTests
         public Task<FileOpResult> CopyFromDeviceAsync(string deviceFilePath, string localDestinationPath, bool verifyCopies = true, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<FileOpResult> CopyToDeviceAsync(string localSourcePath, string deviceRelativePath, bool verifyCopies = true, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task DeleteFromDeviceAsync(string deviceFilePath, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<FileOpResult> ReplaceOnDeviceAsync(string localSourcePath, string existingDeviceFilePath, string runId, bool verifyCopies = true, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     }
 
     [Fact]

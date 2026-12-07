@@ -7,18 +7,45 @@ using MusicExplorer.Presentation.Services;
 
 namespace MusicExplorer.Presentation.ViewModels;
 
+public enum TagManagerSubTab
+{
+    TagTable         = 0,
+    SpellingVariants = 1,
+    AlbumArtists     = 2,
+    LyricsDownload   = 3,
+}
+
+public enum TagManagerOpenAction
+{
+    TagTable,
+    SearchMusicBrainz,
+    SearchVocaDb,
+    Lyrics,
+}
+
 public sealed class AlbumPickItem
 {
+    public string AlbumKey       { get; init; } = string.Empty;
     public string AlbumDirectory { get; init; } = string.Empty;
     public string AlbumName      { get; init; } = string.Empty;
     public string ArtistHint     { get; init; } = string.Empty;
     public string CatalogHint    { get; init; } = string.Empty;
     public IReadOnlyList<LibraryTrack> Tracks { get; init; } = [];
     public int MissingCreditTracks { get; init; }
+    public int MissingLyricsTracks { get; init; }
 
-    public string DisplayName => MissingCreditTracks > 0
-        ? $"{AlbumName} ({Tracks.Count}曲 · クレジット未入力 {MissingCreditTracks})"
-        : $"{AlbumName} ({Tracks.Count}曲)";
+    public string DisplayName
+    {
+        get
+        {
+            var notes = new List<string>();
+            if (MissingCreditTracks > 0) notes.Add($"クレジット未入力 {MissingCreditTracks}");
+            if (MissingLyricsTracks > 0) notes.Add($"歌詞なし {MissingLyricsTracks}");
+            return notes.Count > 0
+                ? $"{AlbumName} ({Tracks.Count}曲 · {string.Join(" · ", notes)})"
+                : $"{AlbumName} ({Tracks.Count}曲)";
+        }
+    }
 
     public override string ToString() => DisplayName;
 }
@@ -425,18 +452,28 @@ public sealed class AlbumArtistIssueRowViewModel : ViewModelBase
 
 public sealed class LyricsDownloadRowViewModel : ViewModelBase
 {
+    private readonly Action? _onSelectionChanged;
     private bool _isSelected;
     private string _resultMessage = string.Empty;
 
     public LibraryTrack Track { get; }
 
-    public LyricsDownloadRowViewModel(LibraryTrack track)
+    public LyricsDownloadRowViewModel(LibraryTrack track, Action? onSelectionChanged = null)
     {
         Track = track;
-        _isSelected = !track.HasAnyLyrics;
+        _onSelectionChanged = onSelectionChanged;
+        _isSelected = !track.HasAnyLyrics && !track.IsOffVocal;
     }
 
-    public bool IsSelected { get => _isSelected; set => SetField(ref _isSelected, value); }
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (SetField(ref _isSelected, value))
+                _onSelectionChanged?.Invoke();
+        }
+    }
     public string ResultMessage { get => _resultMessage; set => SetField(ref _resultMessage, value); }
     public string Title => Track.Title;
     public string Artist => Track.Artist;
@@ -445,7 +482,9 @@ public sealed class LyricsDownloadRowViewModel : ViewModelBase
         ? $"外部 ({Path.GetFileName(Track.LyricsFilePath)})"
         : Track.Asset.Metadata?.HasEmbeddedLyrics == true
             ? (Track.Asset.Metadata.HasSyncedLyrics ? "埋込同期歌詞" : "埋込歌詞")
-            : "歌詞なし";
+            : Track.IsOffVocal
+                ? "インスト / Off Vocal"
+                : "歌詞なし";
     public bool HasAnyLyrics => Track.HasAnyLyrics;
 }
 
@@ -469,6 +508,8 @@ public sealed class TagManagerViewModel : ViewModelBase
     private readonly Action<IReadOnlyList<LogEntry>> _appendLogs;
     private readonly Action<string?, double, double, bool>? _reportActivity;
     private readonly Func<bool>? _canStartExclusive;
+    private readonly UserPreferences? _preferences;
+    private readonly Action? _openLibraryTabCallback;
 
     private IReadOnlyList<LibraryTrack> _allTracks = [];
     private Dictionary<string, LibraryTrack> _trackByPath = new(PathUtil.Comparer);
@@ -476,6 +517,7 @@ public sealed class TagManagerViewModel : ViewModelBase
     private bool _loaded;
     private int _busyCount;
     private bool _suppressCandidateAutoLoad;
+    private int _selectedSubTabIndex;
     private string _statusText = "タブを開くとライブラリを読み込み、表記揺れ・AlbumArtist・歌詞不足を診断します。";
 
     // --- サブタブ 1: クレジット取得 ---
@@ -508,6 +550,8 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     public event EventHandler? BusyChanged;
     public event EventHandler? TagHistoryChanged;
+    public event EventHandler<string>? StatusReported;
+    public event EventHandler<IReadOnlyList<string>>? TracksTagsEdited;
 
     public TagManagerViewModel(
         LibraryService libraryService,
@@ -520,7 +564,9 @@ public sealed class TagManagerViewModel : ViewModelBase
         Func<Task> reloadLibraryCallback,
         Action<IReadOnlyList<LogEntry>> appendLogs,
         Action<string?, double, double, bool>? reportActivity = null,
-        Func<bool>? canStartExclusive = null)
+        Func<bool>? canStartExclusive = null,
+        UserPreferences? preferences = null,
+        Action? openLibraryTabCallback = null)
     {
         _libraryService = libraryService;
         _cleanupService = cleanupService;
@@ -533,19 +579,29 @@ public sealed class TagManagerViewModel : ViewModelBase
         _appendLogs = appendLogs;
         _reportActivity = reportActivity;
         _canStartExclusive = canStartExclusive;
+        _preferences = preferences;
+        _openLibraryTabCallback = openLibraryTabCallback;
 
+        if (preferences != null)
+        {
+            _preferSyncedLrc = preferences.LyricsPreferSyncedLrc;
+            _embedDownloadedLyrics = preferences.LyricsEmbedInAudioFile;
+        }
+
+        BackToLibraryCommand = new RelayCommand(() => _openLibraryTabCallback?.Invoke(), () => _openLibraryTabCallback != null);
         ReloadCommand = new AsyncRelayCommand(ReloadAsync, () => !IsBusy);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
         UndoLastTagBatchCommand = new AsyncRelayCommand(UndoLastTagBatchAsync, () => !IsBusy && CanUndoTagEdit);
 
-        SearchMusicBrainzCommand     = new AsyncRelayCommand(() => SearchOnlineAsync(_musicBrainz, "MusicBrainz"), () => !IsBusy && SelectedAlbum != null);
-        SearchVocaDbCommand          = new AsyncRelayCommand(() => SearchOnlineAsync(_vocaDb, "VocaDB"), () => !IsBusy && SelectedAlbum != null);
-        ParsePastedCreditsCommand    = new RelayCommand(ParsePastedCredits, () => !IsBusy && SelectedAlbum != null && !string.IsNullOrWhiteSpace(PastedCreditsText));
-        ClearFetchedCreditsCommand   = new RelayCommand(ClearFetchedCredits, () => !IsBusy && (_activeReleaseDetail != null || CreditPreviews.Any(r => r.HasChanges)));
-        SelectChangedCreditsCommand  = new RelayCommand(SelectChangedCredits, () => !IsBusy && CreditPreviews.Any(r => r.HasChanges));
-        SelectAllCreditsCommand      = new RelayCommand(() => { foreach (var r in CreditPreviews) r.IsSelected = true; NotifyTableSummaryChanged(); }, () => !IsBusy && CreditPreviews.Count > 0);
-        ClearCreditSelectionCommand  = new RelayCommand(() => { foreach (var r in CreditPreviews) r.IsSelected = false; NotifyTableSummaryChanged(); }, () => !IsBusy && CreditPreviews.Count > 0);
-        ApplyCreditsCommand          = new AsyncRelayCommand(ApplyCreditsAsync, () => !IsBusy && CreditPreviews.Any(r => r.IsSelected && r.HasChanges));
+        SearchMusicBrainzCommand          = new AsyncRelayCommand(() => SearchOnlineAsync(_musicBrainz, "MusicBrainz"), () => !IsBusy && SelectedAlbum != null);
+        SearchVocaDbCommand               = new AsyncRelayCommand(() => SearchOnlineAsync(_vocaDb, "VocaDB"), () => !IsBusy && SelectedAlbum != null);
+        DownloadSelectedAlbumLyricsCommand = new AsyncRelayCommand(DownloadSelectedAlbumLyricsAsync, () => !IsBusy && SelectedAlbum != null);
+        ParsePastedCreditsCommand         = new RelayCommand(ParsePastedCredits, () => !IsBusy && SelectedAlbum != null && !string.IsNullOrWhiteSpace(PastedCreditsText));
+        ClearFetchedCreditsCommand        = new RelayCommand(ClearFetchedCredits, () => !IsBusy && (_activeReleaseDetail != null || CreditPreviews.Any(r => r.HasChanges)));
+        SelectChangedCreditsCommand       = new RelayCommand(SelectChangedCredits, () => !IsBusy && CreditPreviews.Any(r => r.HasChanges));
+        SelectAllCreditsCommand           = new RelayCommand(() => { foreach (var r in CreditPreviews) r.IsSelected = true; NotifyTableSummaryChanged(); }, () => !IsBusy && CreditPreviews.Count > 0);
+        ClearCreditSelectionCommand       = new RelayCommand(() => { foreach (var r in CreditPreviews) r.IsSelected = false; NotifyTableSummaryChanged(); }, () => !IsBusy && CreditPreviews.Count > 0);
+        ApplyCreditsCommand               = new AsyncRelayCommand(ApplyCreditsAsync, () => !IsBusy && CreditPreviews.Any(r => r.IsSelected && r.HasChanges));
 
         DetectVariantsCommand    = new RelayCommand(RefreshVariants, () => !IsBusy);
         ApplyVariantsCommand     = new AsyncRelayCommand(ApplyVariantsAsync, () => !IsBusy && VariantRows.Any(r => r.IsSelected));
@@ -557,8 +613,8 @@ public sealed class TagManagerViewModel : ViewModelBase
         ClearAlbumArtistsCommand     = new RelayCommand(() => { foreach (var r in AlbumArtistRows) r.IsSelected = false; CommandManager.InvalidateRequerySuggested(); });
 
         DownloadLyricsCommand    = new AsyncRelayCommand(DownloadLyricsAsync, () => !IsBusy && LyricsRows.Any(r => r.IsSelected));
-        SelectAllLyricsCommand   = new RelayCommand(() => { foreach (var r in LyricsRows) r.IsSelected = true; CommandManager.InvalidateRequerySuggested(); });
-        ClearLyricsCommand       = new RelayCommand(() => { foreach (var r in LyricsRows) r.IsSelected = false; CommandManager.InvalidateRequerySuggested(); });
+        SelectAllLyricsCommand   = new RelayCommand(() => { foreach (var r in LyricsRows) r.IsSelected = true; NotifyLyricsSelectionChanged(); });
+        ClearLyricsCommand       = new RelayCommand(() => { foreach (var r in LyricsRows) r.IsSelected = false; NotifyLyricsSelectionChanged(); });
     }
 
     public ObservableCollection<AlbumPickItem> Albums { get; } = [];
@@ -588,6 +644,7 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     public bool IsBusy => _busyCount > 0;
     public bool IsIdle => !IsBusy;
+    public int SelectedSubTabIndex { get => _selectedSubTabIndex; set => SetField(ref _selectedSubTabIndex, value); }
     public string StatusText { get => _statusText; private set => SetField(ref _statusText, value); }
     public bool CanUndoTagEdit => _tagHistory.GetLatestUndoableBatchId() != null;
 
@@ -652,10 +709,18 @@ public sealed class TagManagerViewModel : ViewModelBase
                 ReleaseCandidates.Clear();
                 _activeReleaseDetail = null;
                 LoadAlbumRowsForSelectedAlbum();
+                OnPropertyChanged(nameof(SelectedAlbumLyricsButtonText));
                 NotifyTableSummaryChanged();
             }
         }
     }
+
+    public string SelectedAlbumLyricsButtonText => SelectedAlbum switch
+    {
+        null => "このアルバムの歌詞をDL",
+        { MissingLyricsTracks: > 0 } a => $"このアルバムの歌詞をDL（未取得 {a.MissingLyricsTracks} 曲）",
+        _ => "このアルバムの歌詞をDL（取得済）",
+    };
 
     public string SearchAlbum { get => _searchAlbum; set => SetField(ref _searchAlbum, value); }
     public string SearchArtist { get => _searchArtist; set => SetField(ref _searchArtist, value); }
@@ -756,15 +821,50 @@ public sealed class TagManagerViewModel : ViewModelBase
         get => _lyricsSearch;
         set { if (SetField(ref _lyricsSearch, value)) RefreshLyricsList(); }
     }
-    public bool PreferSyncedLrc { get => _preferSyncedLrc; set => SetField(ref _preferSyncedLrc, value); }
-    public bool EmbedDownloadedLyrics { get => _embedDownloadedLyrics; set => SetField(ref _embedDownloadedLyrics, value); }
+    public bool PreferSyncedLrc
+    {
+        get => _preferSyncedLrc;
+        set
+        {
+            if (SetField(ref _preferSyncedLrc, value) && _preferences != null)
+            {
+                _preferences.LyricsPreferSyncedLrc = value;
+                _preferences.Save();
+            }
+        }
+    }
+    public bool EmbedDownloadedLyrics
+    {
+        get => _embedDownloadedLyrics;
+        set
+        {
+            if (SetField(ref _embedDownloadedLyrics, value) && _preferences != null)
+            {
+                _preferences.LyricsEmbedInAudioFile = value;
+                _preferences.Save();
+            }
+        }
+    }
+
+    public string DownloadLyricsButtonText
+    {
+        get
+        {
+            int count = LyricsRows.Count(r => r.IsSelected);
+            return count > 0
+                ? $"チェックした {count:N0} 曲の歌詞をダウンロード"
+                : "チェックした曲の歌詞をダウンロード";
+        }
+    }
 
     // コマンド
+    public ICommand BackToLibraryCommand { get; }
     public ICommand ReloadCommand { get; }
     public ICommand StopCommand { get; }
     public ICommand UndoLastTagBatchCommand { get; }
     public ICommand SearchMusicBrainzCommand { get; }
     public ICommand SearchVocaDbCommand { get; }
+    public ICommand DownloadSelectedAlbumLyricsCommand { get; }
     public ICommand ParsePastedCreditsCommand { get; }
     public ICommand ClearFetchedCreditsCommand { get; }
     public ICommand SelectChangedCreditsCommand { get; }
@@ -785,17 +885,82 @@ public sealed class TagManagerViewModel : ViewModelBase
     /// <summary>ライブラリでタグを書き換えたので、次に開いたときに読み直す</summary>
     public void MarkDirty() => _loaded = false;
 
-    /// <summary>ライブラリで選んだ曲のアルバムを選んだ状態にする（「タグ整備で開く」）</summary>
-    public async Task FocusTracksAsync(IReadOnlyList<LibraryTrack> tracks)
+    /// <summary>ライブラリで選んだ曲・アルバムを対象にタグ整備タブを開き、目的のサブタブ／操作へ直行する</summary>
+    public async Task FocusTracksAsync(IReadOnlyList<LibraryTrack> tracks, TagManagerOpenAction action = TagManagerOpenAction.TagTable)
     {
-        if (tracks.Count == 0) return;
         await EnsureLoadedAsync();
-        var dirs = tracks.Select(t => Path.GetDirectoryName(t.CurrentPath) ?? "").ToHashSet(PathUtil.Comparer);
-        var match = Albums.FirstOrDefault(a => dirs.Contains(a.AlbumDirectory));
+        if (tracks.Count == 0)
+        {
+            SelectedSubTabIndex = action == TagManagerOpenAction.Lyrics
+                ? (int)TagManagerSubTab.LyricsDownload
+                : (int)TagManagerSubTab.TagTable;
+            return;
+        }
+
+        var pathSet = tracks.Select(t => t.CurrentPath).ToHashSet(PathUtil.Comparer);
+        var albumFolders = tracks.Select(t => LibraryService.AlbumFolderOf(t.CurrentPath)).ToHashSet(PathUtil.Comparer);
+        var match = Albums.FirstOrDefault(a => a.Tracks.Any(t => pathSet.Contains(t.CurrentPath)))
+                    ?? Albums.FirstOrDefault(a => albumFolders.Contains(a.AlbumDirectory));
+
+        if (action == TagManagerOpenAction.Lyrics)
+        {
+            SelectedSubTabIndex = (int)TagManagerSubTab.LyricsDownload;
+            if (match != null) SelectedAlbum = match;
+
+            if (OnlyMissingLyrics && tracks.All(t => t.HasAnyLyrics))
+                OnlyMissingLyrics = false;
+
+            var distinctAlbums = tracks.Select(t => t.Album)
+                .Where(a => !string.IsNullOrWhiteSpace(a) && a != "Unknown")
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (distinctAlbums.Count == 1)
+            {
+                LyricsSearch = match?.AlbumName ?? distinctAlbums[0];
+            }
+            else
+            {
+                // 複数アルバム選択時は検索欄をクリアし、対象曲を先頭に並べてチェックする
+                LyricsSearch = string.Empty;
+                RefreshLyricsList();
+            }
+
+            var selectedList = new List<LyricsDownloadRowViewModel>();
+            var othersList = new List<LyricsDownloadRowViewModel>();
+            foreach (var row in LyricsRows)
+            {
+                bool hit = pathSet.Contains(row.Track.CurrentPath);
+                row.IsSelected = hit && (!row.Track.HasAnyLyrics || !OnlyMissingLyrics) && !row.Track.IsOffVocal;
+                if (hit) selectedList.Add(row);
+                else othersList.Add(row);
+            }
+            if (distinctAlbums.Count > 1 && selectedList.Count > 0)
+            {
+                LyricsRows.Clear();
+                foreach (var r in selectedList) LyricsRows.Add(r);
+                foreach (var r in othersList) LyricsRows.Add(r);
+            }
+            NotifyLyricsSelectionChanged();
+
+            int checkedCount = LyricsRows.Count(r => r.IsSelected);
+            StatusText = distinctAlbums.Count > 1
+                ? $"ライブラリから {distinctAlbums.Count:N0} アルバムの歌詞ダウンロードを開きました（対象 {checkedCount:N0} 曲を選択中）"
+                : match != null
+                    ? $"ライブラリから歌詞ダウンロードを開きました: {match.AlbumName}"
+                    : "ライブラリから歌詞ダウンロードを開きました";
+            return;
+        }
+
+        SelectedSubTabIndex = (int)TagManagerSubTab.TagTable;
         if (match != null)
         {
             SelectedAlbum = match;
             StatusText = $"ライブラリから開きました: {match.AlbumName}";
+            if (action == TagManagerOpenAction.SearchMusicBrainz)
+                await SearchOnlineAsync(_musicBrainz, "MusicBrainz");
+            else if (action == TagManagerOpenAction.SearchVocaDb)
+                await SearchOnlineAsync(_vocaDb, "VocaDB");
         }
         else
         {
@@ -838,7 +1003,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             RefreshLyricsList();
             _loaded = true;
 
-            int missingLyrics = _allTracks.Count(t => t.Exists && !t.HasAnyLyrics);
+            int missingLyrics = _allTracks.Count(t => t.Exists && !t.HasAnyLyrics && !t.IsOffVocal);
             StatusText = $"読み込み完了: {_allTracks.Count(t => t.Exists):N0} 曲 · アルバム {Albums.Count:N0} 件 · 表記揺れ {VariantRows.Count:N0} 件 · AlbumArtist 要確認 {SplitAlbumCount + MissingAlbumCount + VariousAlbumCount:N0} 件 · 歌詞なし {missingLyrics:N0} 曲";
             NotifyTagHistoryChanged();
         }
@@ -854,17 +1019,15 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     private void RebuildAlbumList()
     {
+        var prevKey = SelectedAlbum?.AlbumKey;
         var prevDir = SelectedAlbum?.AlbumDirectory;
         Albums.Clear();
 
-        var groups = _allTracks
-            .Where(t => t.Exists)
-            .GroupBy(t => Path.GetDirectoryName(t.CurrentPath) ?? string.Empty, PathUtil.Comparer)
-            .Select(g =>
+        // ライブラリタブと同じアルバムまとめ方（Disc 1 / CD2 フォルダ統合）に揃える
+        var groups = LibraryService.GroupByAlbum(_allTracks.Where(t => t.Exists))
+            .Select(album =>
             {
-                var list = g.ToList();
-                var alb = list.Select(t => t.Asset.Metadata?.Album).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a))
-                          ?? Path.GetFileName(g.Key);
+                var list = album.OrderedTracks;
                 var art = list.Select(t => t.Asset.Metadata?.AlbumArtist ?? t.Asset.Metadata?.Artist)
                               .FirstOrDefault(a => !string.IsNullOrWhiteSpace(a) && !TagCleanupService.IsVariousMarker(a)) ?? string.Empty;
                 var cat = list.Select(t => t.Asset.Metadata?.CatalogNumber).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c)) ?? string.Empty;
@@ -872,12 +1035,14 @@ public sealed class TagManagerViewModel : ViewModelBase
                                                   && string.IsNullOrWhiteSpace(t.Asset.Metadata?.Arranger));
                 return new AlbumPickItem
                 {
-                    AlbumDirectory      = g.Key,
-                    AlbumName           = alb ?? "(不明)",
+                    AlbumKey            = album.Key,
+                    AlbumDirectory      = album.Folder,
+                    AlbumName           = string.IsNullOrWhiteSpace(album.Album) ? "(不明)" : album.Album,
                     ArtistHint          = art,
                     CatalogHint         = cat,
                     Tracks              = list,
                     MissingCreditTracks = missingCredits,
+                    MissingLyricsTracks = album.MissingLyricsTrackCount,
                 };
             })
             .OrderByDescending(a => a.MissingCreditTracks > 0)
@@ -885,7 +1050,8 @@ public sealed class TagManagerViewModel : ViewModelBase
             .ToList();
 
         foreach (var a in groups) Albums.Add(a);
-        SelectedAlbum = (prevDir != null ? Albums.FirstOrDefault(a => PathUtil.PathEquals(a.AlbumDirectory, prevDir)) : null)
+        SelectedAlbum = (prevKey != null ? Albums.FirstOrDefault(a => string.Equals(a.AlbumKey, prevKey, StringComparison.OrdinalIgnoreCase)) : null)
+                        ?? (prevDir != null ? Albums.FirstOrDefault(a => PathUtil.PathEquals(a.AlbumDirectory, prevDir)) : null)
                         ?? Albums.FirstOrDefault();
     }
 
@@ -1080,13 +1246,14 @@ public sealed class TagManagerViewModel : ViewModelBase
         int owCnt  = selectedRows.Sum(r => r.OverwriteFieldCount);
         int edCnt  = selectedRows.Sum(r => r.EditedFieldCount);
 
-        if (!Dialogs.Confirm(
+        if ((_preferences?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm(
             $"アルバム「{SelectedAlbum.AlbumName}」の {targets.Count:N0} 曲へテーブルの変更内容を書き込みます。\n" +
             $"内訳: 新規取得 +{newCnt} 項目 / 上書き {owCnt} 項目 / 手動編集 {edCnt} 項目\n" +
             "※ 変更前のタグは保存されるため、直前の変更は「元に戻す (Undo)」で復元できます。",
             "タグ一括書き込みの確認"))
             return;
 
+        var editedPaths = targets.Select(t => t.CurrentPath).ToList();
         var cts = ReplaceCts();
         BeginBusy();
         try
@@ -1123,6 +1290,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
+            if (res.UpdatedTracks > 0) TracksTagsEdited?.Invoke(this, editedPaths);
             var head = res.Messages.FirstOrDefault() ?? "タグ書き込み完了";
             StatusText = head + (savedCover != null ? $" ／ ジャケット保存: {Path.GetFileName(savedCover)}" : "");
         }
@@ -1201,7 +1369,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             return;
         }
 
-        if (!Dialogs.Confirm(
+        if ((_preferences?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm(
             $"{selected.Count:N0} グループの表記揺れ（計 {targets.Count:N0} 曲の {field} タグ）を一括統一します。\n" +
             (SaveToMappingsJson && field is TagFieldKind.Artist or TagFieldKind.AlbumArtist
                 ? "※ 同じ置換ルールを mappings.json にも保存します。\n" : "") +
@@ -1209,6 +1377,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             "表記揺れ一括統一の確認"))
             return;
 
+        var editedPaths = targets.Select(t => t.CurrentPath).ToList();
         var cts = ReplaceCts();
         BeginBusy();
         try
@@ -1234,6 +1403,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
+            if (res.UpdatedTracks > 0) TracksTagsEdited?.Invoke(this, editedPaths);
             var head = res.Messages.FirstOrDefault() ?? "表記揺れを統一しました";
             StatusText = head + (addedMappings > 0 ? $" ／ mappings.json に {addedMappings} ルール追記" : "");
         }
@@ -1287,12 +1457,13 @@ public sealed class TagManagerViewModel : ViewModelBase
 
         if (targets.Count == 0) return;
 
-        if (!Dialogs.Confirm(
+        if ((_preferences?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm(
             $"{selected.Count:N0} アルバム（計 {targets.Count:N0} 曲）の AlbumArtist タグを一括統一します。\n" +
             "※ アルバム内の分裂表示や Various Artists 乱立を解消します（変更前は Undo 可能）。",
             "AlbumArtist 一括整理の確認"))
             return;
 
+        var editedPaths = targets.Select(t => t.CurrentPath).ToList();
         var cts = ReplaceCts();
         BeginBusy();
         try
@@ -1314,6 +1485,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
+            if (res.UpdatedTracks > 0) TracksTagsEdited?.Invoke(this, editedPaths);
             StatusText = res.Messages.FirstOrDefault() ?? "AlbumArtist を整理しました";
         }
         catch (OperationCanceledException)
@@ -1334,6 +1506,12 @@ public sealed class TagManagerViewModel : ViewModelBase
 
     // ==================== 4. 歌詞自動ダウンロード ====================
 
+    private void NotifyLyricsSelectionChanged()
+    {
+        OnPropertyChanged(nameof(DownloadLyricsButtonText));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
     private void RefreshLyricsList()
     {
         LyricsRows.Clear();
@@ -1349,8 +1527,128 @@ public sealed class TagManagerViewModel : ViewModelBase
 
         foreach (var t in q.OrderBy(x => x.Album, StringComparer.OrdinalIgnoreCase)
                            .ThenBy(x => x.Asset.Metadata?.TrackNumber ?? 0))
-            LyricsRows.Add(new LyricsDownloadRowViewModel(t));
-        CommandManager.InvalidateRequerySuggested();
+            LyricsRows.Add(new LyricsDownloadRowViewModel(t, NotifyLyricsSelectionChanged));
+        NotifyLyricsSelectionChanged();
+    }
+
+    private async Task DownloadSelectedAlbumLyricsAsync()
+    {
+        if (SelectedAlbum == null) return;
+        var summary = await DownloadLyricsForTracksAsync(
+            SelectedAlbum.Tracks,
+            sourceDescription: SelectedAlbum.AlbumName,
+            skipExisting: true,
+            confirm: false);
+        if (summary != null && _loaded)
+            await ReloadAsync();
+    }
+
+    /// <summary>
+    /// ライブラリ（アルバム一覧・右ペイン）やタグ整備タブから指定曲・アルバムの歌詞を LRCLIB より直接ダウンロードする。
+    /// </summary>
+    public async Task<string?> DownloadLyricsForTracksAsync(
+        IReadOnlyList<LibraryTrack> rawTracks,
+        string? sourceDescription = null,
+        bool skipExisting = true,
+        bool confirm = false)
+    {
+        if (IsBusy) return null;
+        if (_canStartExclusive != null && !_canStartExclusive()) return null;
+
+        var existing = rawTracks.Where(t => t.Exists).ToList();
+        if (existing.Count == 0)
+        {
+            const string msg = "歌詞をダウンロードできるファイルが見つかりませんでした。";
+            StatusText = msg;
+            StatusReported?.Invoke(this, msg);
+            return msg;
+        }
+
+        var targets = existing
+            .Where(t => !t.IsOffVocal && (!skipExisting || !t.HasAnyLyrics))
+            .ToList();
+
+        if (targets.Count == 0)
+        {
+            var msg = existing.All(t => t.IsOffVocal)
+                ? "対象はインスト / Off Vocal 曲のみのため歌詞ダウンロードをスキップしました。"
+                : string.IsNullOrWhiteSpace(sourceDescription)
+                    ? "対象曲はすでにすべて歌詞があります。"
+                    : $"「{sourceDescription}」はすでにすべてのボーカル曲に歌詞があります。";
+            StatusText = msg;
+            StatusReported?.Invoke(this, msg);
+            return msg;
+        }
+
+        var prefix = string.IsNullOrWhiteSpace(sourceDescription) ? "" : $"「{sourceDescription}」の";
+        bool askLyrics = (confirm && (_preferences?.ConfirmBeforeLyricsDownload ?? true))
+            || (EmbedDownloadedLyrics && (_preferences?.ConfirmBeforeTagWrite ?? true));
+        if (askLyrics)
+        {
+            if (!Dialogs.Confirm(
+                $"{prefix}未取得 {targets.Count:N0} 曲の歌詞を LRCLIB から自動ダウンロードします。\n" +
+                $"保存形式: {(PreferSyncedLrc ? "同期歌詞 (.lrc) 優先、なければ .txt" : "テキスト歌詞 (.txt)")}（既存ファイルは上書きしません）" +
+                (EmbedDownloadedLyrics ? "\n※ 音声ファイルへの埋め込みも行います（Undo 対応）。" : ""),
+                "歌詞自動ダウンロードの確認"))
+                return null;
+        }
+
+        var cts = ReplaceCts();
+        BeginBusy();
+        try
+        {
+            var prog = new Progress<(int Done, int Total, string FileName)>(p =>
+            {
+                StatusText = $"{prefix}歌詞ダウンロード中... {p.Done:N0}/{p.Total:N0} ({p.FileName})";
+                _reportActivity?.Invoke(StatusText, p.Done, p.Total, p.Total <= 0);
+            });
+
+            var res = await _enrichmentService.DownloadLyricsBatchAsync(
+                targets,
+                _lrclib,
+                skipIfAlreadyHasLyrics: skipExisting,
+                preferSyncedLrc: PreferSyncedLrc,
+                alsoEmbedInAudioFile: EmbedDownloadedLyrics,
+                progress: prog,
+                cancellationToken: cts.Token);
+
+            var summary = $"{prefix}歌詞ダウンロード完了: 同期(.lrc) {res.DownloadedSynced:N0} / テキスト(.txt) {res.DownloadedPlain:N0} / 未発見 {res.NotFound:N0}"
+                + (res.Skipped > 0 ? $" / スキップ {res.Skipped:N0}" : "")
+                + (res.Failed > 0 ? $" / エラー {res.Failed:N0}" : "");
+
+            _appendLogs([res.Failed > 0 ? LogEntry.Warn(summary) : LogEntry.Ok(summary)]);
+            NotifyTagHistoryChanged();
+            MarkDirty();
+            await _reloadLibraryCallback();
+            if (EmbedDownloadedLyrics && (res.DownloadedSynced + res.DownloadedPlain) > 0)
+            {
+                var embeddedPaths = res.Items.Where(i => i.Success).Select(i => i.AudioPath).ToList();
+                if (embeddedPaths.Count > 0) TracksTagsEdited?.Invoke(this, embeddedPaths);
+            }
+            StatusText = summary;
+            StatusReported?.Invoke(this, summary);
+            return summary;
+        }
+        catch (OperationCanceledException)
+        {
+            NotifyTagHistoryChanged();
+            const string msg = "歌詞ダウンロードを中断しました。";
+            StatusText = msg;
+            StatusReported?.Invoke(this, msg);
+            return msg;
+        }
+        catch (Exception ex)
+        {
+            var msg = $"歌詞ダウンロードエラー: {ex.Message}";
+            StatusText = msg;
+            StatusReported?.Invoke(this, msg);
+            return msg;
+        }
+        finally
+        {
+            ReleaseCts();
+            EndBusy();
+        }
     }
 
     private async Task DownloadLyricsAsync()
@@ -1359,7 +1657,9 @@ public sealed class TagManagerViewModel : ViewModelBase
         var selectedRows = LyricsRows.Where(r => r.IsSelected).ToList();
         if (selectedRows.Count == 0) return;
 
-        if (!Dialogs.Confirm(
+        bool ask = (_preferences?.ConfirmBeforeLyricsDownload ?? true)
+            || (EmbedDownloadedLyrics && (_preferences?.ConfirmBeforeTagWrite ?? true));
+        if (ask && !Dialogs.Confirm(
             $"選択した {selectedRows.Count:N0} 曲の歌詞を LRCLIB から自動ダウンロードします。\n" +
             $"保存形式: {(PreferSyncedLrc ? "同期歌詞 (.lrc) 優先、なければ .txt" : "テキスト歌詞 (.txt)")}（既存ファイルは上書きしません）" +
             (EmbedDownloadedLyrics ? "\n※ 音声ファイルへの埋め込みも行います。" : ""),
@@ -1396,7 +1696,13 @@ public sealed class TagManagerViewModel : ViewModelBase
             _appendLogs([res.Failed > 0 ? LogEntry.Warn(summary) : LogEntry.Ok(summary)]);
             NotifyTagHistoryChanged();
             await _reloadLibraryCallback();
+            if (EmbedDownloadedLyrics && (res.DownloadedSynced + res.DownloadedPlain) > 0)
+            {
+                var embeddedPaths = res.Items.Where(i => i.Success).Select(i => i.AudioPath).ToList();
+                if (embeddedPaths.Count > 0) TracksTagsEdited?.Invoke(this, embeddedPaths);
+            }
             StatusText = summary;
+            StatusReported?.Invoke(this, summary);
         }
         catch (OperationCanceledException)
         {
@@ -1424,7 +1730,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             StatusText = "元に戻せるタグ変更はありません。";
             return;
         }
-        if (!Dialogs.Confirm("直前に行ったタグの一括変更を元に戻しますか？", "タグ変更の取り消し"))
+        if ((_preferences?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm("直前に行ったタグの一括変更を元に戻しますか？", "タグ変更の取り消し"))
             return;
 
         var cts = ReplaceCts();
@@ -1438,6 +1744,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             NotifyTagHistoryChanged();
             await ReloadAsync();
             await _reloadLibraryCallback();
+            if (res.RestoredTracks > 0) TracksTagsEdited?.Invoke(this, []);
             StatusText = res.Messages.FirstOrDefault() ?? "タグ変更を元に戻しました";
         }
         catch (OperationCanceledException)

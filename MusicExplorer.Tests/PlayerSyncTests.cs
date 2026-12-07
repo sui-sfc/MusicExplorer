@@ -222,4 +222,199 @@ public sealed class PlayerSyncTests
         Assert.False(File.Exists(t2));
         Assert.False(File.Exists(lrc2));
     }
+
+    [Fact]
+    public async Task CompareAsync_DetectsTagUpdateNeedsUpdate_AndSyncUpdatedTracksReplacesInPlace()
+    {
+        using var tmp = new TempDir();
+        var pcLib = tmp.Combine("pc_lib");
+        var sdDir = tmp.Combine("dap_microsd");
+
+        var albDir = Path.Combine(pcLib, "Artist", "2024 - Album");
+        var wav = AudioTestFactory.CreateTaggedWav(Path.Combine(albDir, "01 - Track.wav"),
+            title: "Original Title", artist: "Artist", albumArtist: "Artist", album: "Album", year: 2024, sampleSeed: 31);
+        var lrc = Path.Combine(albDir, "01 - Track.lrc");
+        File.WriteAllText(lrc, "[00:01.00] Old Lyrics\n", Encoding.UTF8);
+        Directory.CreateDirectory(Path.Combine(sdDir, "MUSIC"));
+
+        var (useCase, assets, journal, history, _) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+        await useCase.ExecuteAsync(new AppSettings { InputDirectory = pcLib, OutputDirectory = "", Mode = OperationMode.DryRun });
+
+        var libSvc = new LibraryService(assets, new Normalizer(), new AtlMetadataExtractor());
+        var tracks = await libSvc.LoadAsync();
+        var sdStorage = FileSystemDeviceStorage.FromFolder(sdDir, "microSD", DeviceStorageKind.MicroSd, "DAP", "MUSIC");
+        var syncService = new PlayerSyncService(new PathResolver(new Normalizer()), journal);
+
+        // 1) 初回転送
+        var transfer = await syncService.TransferLibraryToStorageAsync(
+            tracks, sdStorage, pcLib, includeCompanions: true, verifyCopies: true);
+        Assert.Equal(1, transfer.CopiedTracks);
+        Assert.Equal(0, transfer.Failed);
+
+        var devWav = Path.Combine(sdDir, "MUSIC", "Artist", "2024 - Album", "01 - Track.wav");
+        var devLrc = Path.Combine(sdDir, "MUSIC", "Artist", "2024 - Album", "01 - Track.lrc");
+        Assert.True(File.Exists(devWav));
+        Assert.True(File.Exists(devLrc));
+        var originalDevWavHash = await FileHasher.ComputeFullAsync(devWav);
+        var originalDevLrcText = File.ReadAllText(devLrc, Encoding.UTF8);
+
+        // 2) PC 側でタグと歌詞を更新（サイズ変化＋更新時刻更新）
+        var writer = new AtlTagWriter();
+        Assert.True(writer.ApplyPatch(wav, new TagPatch
+        {
+            Title = "Updated Title With Longer Metadata String",
+            Composer = "New Composer Credit",
+        }, onlyFillEmpty: false));
+        File.WriteAllText(lrc, "[00:01.00] Updated Lyrics Line\n", Encoding.UTF8);
+        // ファイルシステムのタイムスタンプ分解能に左右されないよう PC 側の更新時刻を確実に進める
+        File.SetLastWriteTimeUtc(wav, File.GetLastWriteTimeUtc(devWav).AddSeconds(10));
+
+        // 3) 比較すると NeedsUpdate として検出されること
+        var detected = await syncService.CompareAsync(tracks, [sdStorage], pcLib);
+        Assert.Equal(1, detected.NeedsUpdateCount);
+        var item = Assert.Single(detected.Items);
+        Assert.Equal(DeviceSyncStatus.NeedsUpdate, item.SyncStatus);
+        Assert.Single(item.Presence.OutdatedMatches);
+
+        // 4) SyncUpdatedTracksAsync で連番 _001 を作らず上書き同期されること
+        var syncRes = await syncService.SyncUpdatedTracksAsync(
+            [(item.LibraryTrack!, item.Presence.OutdatedMatches)],
+            new Dictionary<string, IDeviceStorage>(StringComparer.OrdinalIgnoreCase) { [sdStorage.Info.Id] = sdStorage },
+            includeCompanions: true,
+            verifyCopies: true);
+        Assert.Equal(1, syncRes.CopiedTracks);
+        Assert.Equal(1, syncRes.CopiedCompanions);
+        Assert.Equal(0, syncRes.Failed);
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(devWav)!, "*.wav"));
+        Assert.Contains("Updated Lyrics Line", File.ReadAllText(devLrc, Encoding.UTF8));
+
+        // 5) 同期後の再比較では最新転送済み（NeedsUpdateCount == 0）に戻ること
+        var after = await syncService.CompareAsync(tracks, [sdStorage], pcLib);
+        Assert.Equal(0, after.NeedsUpdateCount);
+        Assert.Equal(DeviceSyncStatus.Transferred, Assert.Single(after.Items).SyncStatus);
+
+        // 6) 置き換え前のファイルは削除されず退避フォルダに残っていること（曲として読み込まれない .old 拡張子）
+        var backupDir = Path.Combine(sdDir, FileSystemDeviceStorage.BackupFolderName, syncRes.RunId);
+        var backupWav = Path.Combine(backupDir, "MUSIC", "Artist", "2024 - Album", "01 - Track.wav.old");
+        Assert.True(File.Exists(backupWav));
+        Assert.Equal(originalDevWavHash, await FileHasher.ComputeFullAsync(backupWav));
+
+        // 7) ジャーナルから「元に戻す」と、プレイヤー上のファイルが置き換え前の内容に戻ること
+        var undo = await new UndoService(journal, history).UndoAsync(syncRes.RunId, outputRoot: null);
+        Assert.Equal(0, undo.Failed);
+        Assert.Equal(originalDevWavHash, await FileHasher.ComputeFullAsync(devWav));
+        Assert.Equal(originalDevLrcText, File.ReadAllText(devLrc, Encoding.UTF8));
+        Assert.False(File.Exists(backupWav));
+    }
+
+    [Fact]
+    public async Task BuildComparison_DoesNotClaimUnrelatedSameNameDeviceFilesAsNeedsUpdate()
+    {
+        using var tmp = new TempDir();
+        var pcLib = tmp.Combine("pc_lib");
+        var sdDir = tmp.Combine("dap");
+
+        // PC: ArtistA/AlbumA/Disc 1/01.wav（1 曲だけ）
+        AudioTestFactory.CreateTaggedWav(Path.Combine(pcLib, "ArtistA", "AlbumA", "Disc 1", "01.wav"),
+            title: "Song A", artist: "ArtistA", albumArtist: "ArtistA", album: "AlbumA", year: 2024, sampleSeed: 1);
+
+        // プレイヤーにだけある別アーティストの別曲（同じ「Disc 1/01.wav」・同じファイル名の「Intro」）
+        foreach (var rel in new[] { "ArtistB/AlbumB/Disc 1/01.wav", "ArtistC/AlbumC/Disc 1/01.wav" })
+        {
+            var p = Path.Combine(sdDir, "MUSIC", rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            File.WriteAllBytes(p, new byte[1234]);
+        }
+
+        var (useCase, assets, journal, history, _) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+        await useCase.ExecuteAsync(new AppSettings { InputDirectory = pcLib, OutputDirectory = "", Mode = OperationMode.DryRun });
+        var tracks = await new LibraryService(assets, new Normalizer(), new AtlMetadataExtractor()).LoadAsync();
+        var sd = FileSystemDeviceStorage.FromFolder(sdDir, "microSD", DeviceStorageKind.MicroSd, "DAP", "MUSIC");
+
+        var summary = await new PlayerSyncService(new PathResolver(new Normalizer()), journal).CompareAsync(tracks, [sd], pcLib);
+
+        var pcItem = Assert.Single(summary.Items, i => i.LibraryTrack != null);
+        Assert.Equal(DeviceSyncStatus.NotTransferred, pcItem.SyncStatus);
+        Assert.Empty(pcItem.Presence.OutdatedMatches);
+        Assert.Equal(0, summary.NeedsUpdateCount);
+        Assert.Equal(2, summary.DeviceOnlyCount);
+    }
+
+    [Fact]
+    public async Task BuildComparison_SameFileNameInOtherFolder_IsNotTreatedAsOutdatedCopy()
+    {
+        using var tmp = new TempDir();
+        var pcLib = tmp.Combine("pc_lib");
+        var sdDir = tmp.Combine("dap");
+
+        AudioTestFactory.CreateTaggedWav(Path.Combine(pcLib, "ArtistA", "AlbumA", "Intro.wav"),
+            title: "Intro", artist: "ArtistA", albumArtist: "ArtistA", album: "AlbumA", year: 2024, sampleSeed: 2);
+        var other = Path.Combine(sdDir, "MUSIC", "ArtistZ", "AlbumZ", "Intro.wav");
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.WriteAllBytes(other, new byte[999]);
+
+        var (useCase, assets, journal, history, _) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+        await useCase.ExecuteAsync(new AppSettings { InputDirectory = pcLib, OutputDirectory = "", Mode = OperationMode.DryRun });
+        var tracks = await new LibraryService(assets, new Normalizer(), new AtlMetadataExtractor()).LoadAsync();
+        var sd = FileSystemDeviceStorage.FromFolder(sdDir, "microSD", DeviceStorageKind.MicroSd, "DAP", "MUSIC");
+
+        var summary = await new PlayerSyncService(new PathResolver(new Normalizer()), journal).CompareAsync(tracks, [sd], pcLib);
+
+        Assert.Equal(DeviceSyncStatus.NotTransferred, Assert.Single(summary.Items, i => i.LibraryTrack != null).SyncStatus);
+        Assert.Equal(1, summary.DeviceOnlyCount);
+    }
+
+    [Fact]
+    public async Task BuildComparison_DeviceFileNewerThanPc_IsNotClaimedBySizeChangedMatch()
+    {
+        using var tmp = new TempDir();
+        var pcLib = tmp.Combine("pc_lib");
+        var sdDir = tmp.Combine("dap");
+
+        var pcWav = AudioTestFactory.CreateTaggedWav(Path.Combine(pcLib, "ArtistA", "AlbumA", "01 - Song.wav"),
+            title: "Song", artist: "ArtistA", albumArtist: "ArtistA", album: "AlbumA", year: 2024, sampleSeed: 3);
+        var dev = Path.Combine(sdDir, "MUSIC", "ArtistA", "AlbumA", "01 - Song.wav");
+        Directory.CreateDirectory(Path.GetDirectoryName(dev)!);
+        File.WriteAllBytes(dev, new byte[777]);
+        File.SetLastWriteTimeUtc(pcWav, DateTime.UtcNow.AddDays(-30));
+        File.SetLastWriteTimeUtc(dev, DateTime.UtcNow);
+
+        var (useCase, assets, journal, history, _) = AudioTestFactory.CreatePipeline(tmp);
+        using var _1 = assets; using var _2 = journal; using var _3 = history;
+        await useCase.ExecuteAsync(new AppSettings { InputDirectory = pcLib, OutputDirectory = "", Mode = OperationMode.DryRun });
+        var tracks = await new LibraryService(assets, new Normalizer(), new AtlMetadataExtractor()).LoadAsync();
+        var sd = FileSystemDeviceStorage.FromFolder(sdDir, "microSD", DeviceStorageKind.MicroSd, "DAP", "MUSIC");
+
+        var summary = await new PlayerSyncService(new PathResolver(new Normalizer()), journal).CompareAsync(tracks, [sd], pcLib);
+
+        Assert.Equal(0, summary.NeedsUpdateCount);
+        Assert.Equal(1, summary.DeviceOnlyCount);
+    }
+
+    [Fact]
+    public async Task FileOperator_Replace_MovesExistingToBackupAndNeverDeletesIt()
+    {
+        using var tmp = new TempDir();
+        var src = tmp.Combine("new.bin");
+        var dest = tmp.Combine("dev", "song.flac");
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        File.WriteAllBytes(src, [1, 2, 3, 4]);
+        File.WriteAllBytes(dest, [9, 9]);
+        var backup = tmp.Combine("bk", "song.flac.old");
+        Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+        File.WriteAllBytes(backup, [7]); // 既に同名の退避ファイルがあっても上書きしない
+
+        var r = await new FileOperator().ReplaceAsync(src, dest, backup, verify: true);
+
+        Assert.Equal(FileOpOutcome.Done, r.Outcome);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(dest));
+        Assert.NotNull(r.BackupPath);
+        Assert.NotEqual(backup, r.BackupPath);
+        Assert.Equal(new byte[] { 9, 9 }, File.ReadAllBytes(r.BackupPath!));
+        Assert.Equal(new byte[] { 7 }, File.ReadAllBytes(backup));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(dest)!, "*.tmp"));
+    }
 }

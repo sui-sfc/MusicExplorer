@@ -140,12 +140,14 @@ public sealed class DeviceSyncStatusToBrushConverter : IValueConverter
     }
 
     private static readonly SolidColorBrush Transferred = B("#2610B981"); // 転送済み: ミントグリーン（ライト/ダーク両対応）
+    private static readonly SolidColorBrush NeedsUpdate = B("#2B7C3AED"); // タグ更新あり（要同期）: バイオレット
     private static readonly SolidColorBrush Duplicated  = B("#2BF59E0B"); // 複数ストレージ重複: アンバー
     private static readonly SolidColorBrush DeviceOnly  = B("#260EA5E9"); // プレイヤーのみ: スカイブルー
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
     {
         DeviceSyncStatus.Transferred              => Transferred,
+        DeviceSyncStatus.NeedsUpdate              => NeedsUpdate,
         DeviceSyncStatus.DuplicatedAcrossStorages => Duplicated,
         DeviceSyncStatus.DeviceOnly               => DeviceOnly,
         _ => Brushes.Transparent,
@@ -165,6 +167,7 @@ public sealed class DeviceSyncStatusToBadgeBrushConverter : IValueConverter
     }
 
     private static readonly SolidColorBrush Transferred = B("#15803D"); // 緑
+    private static readonly SolidColorBrush NeedsUpdate = B("#7C3AED"); // パープル（タグ更新あり）
     private static readonly SolidColorBrush Duplicated  = B("#D97706"); // アンバー
     private static readonly SolidColorBrush DeviceOnly  = B("#0284C7"); // ブルー
     private static readonly SolidColorBrush NotSent     = B("#94A3B8"); // グレー
@@ -172,6 +175,7 @@ public sealed class DeviceSyncStatusToBadgeBrushConverter : IValueConverter
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
     {
         DeviceSyncStatus.Transferred              => Transferred,
+        DeviceSyncStatus.NeedsUpdate              => NeedsUpdate,
         DeviceSyncStatus.DuplicatedAcrossStorages => Duplicated,
         DeviceSyncStatus.DeviceOnly               => DeviceOnly,
         _ => NotSent,

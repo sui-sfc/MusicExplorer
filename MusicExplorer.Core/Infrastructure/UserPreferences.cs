@@ -63,6 +63,35 @@ public sealed class UserPreferences
     public bool PlayerOptimizeArtwork { get; set; } = true;
     public int PlayerMaxArtworkSizePx { get; set; } = 800;
 
+    /// <summary>歌詞自動ダウンロードで同期歌詞 (.lrc) を優先する</summary>
+    public bool LyricsPreferSyncedLrc { get; set; } = true;
+    /// <summary>ダウンロードした歌詞を音声ファイルにも埋め込む</summary>
+    public bool LyricsEmbedInAudioFile { get; set; }
+
+    // 確認・警告ダイアログの個別設定（設定タブから変更可能）
+    /// <summary>プレイヤーへの通常転送・自動振り分け転送の前に確認ダイアログを表示する</summary>
+    public bool ConfirmBeforePlayerTransfer { get; set; } = true;
+    /// <summary>タグ更新済みファイルのプレイヤー同期（上書き置換）前に確認ダイアログを表示する</summary>
+    public bool ConfirmBeforePlayerTagSync { get; set; } = true;
+    /// <summary>プレイヤーからの取り込み・ストレージ間コピー前に確認ダイアログを表示する</summary>
+    public bool ConfirmBeforePlayerPull { get; set; } = true;
+    /// <summary>プレイヤー転送・同期・取り込みの完了時にダイアログで通知する</summary>
+    public bool NotifyOnPlayerTransferComplete { get; set; } = true;
+    /// <summary>タグの書き込み・一括編集・クリーニング・ジャケット埋め込み前に確認ダイアログを表示する</summary>
+    public bool ConfirmBeforeTagWrite { get; set; } = true;
+    /// <summary>歌詞の一括ダウンロード前に確認ダイアログを表示する</summary>
+    public bool ConfirmBeforeLyricsDownload { get; set; } = true;
+    /// <summary>ReplayGain 書き込み・無音修正などの健康診断アクション前に確認ダイアログを表示する</summary>
+    public bool ConfirmBeforeHealthWrite { get; set; } = true;
+    /// <summary>MOVE（元ファイル移動）・ごみ箱削除・履歴削除など元に戻しにくい操作の前に警告を表示する</summary>
+    public bool ConfirmBeforeDestructiveOperation { get; set; } = true;
+    /// <summary>未保存のタグ編集がある状態で別の曲へ切り替えたり終了する前に確認する</summary>
+    public bool ConfirmOnUnsavedTagDiscard { get; set; } = true;
+    /// <summary>整理や転送の実行中にアプリを閉じようとしたときに確認する</summary>
+    public bool ConfirmOnExitWhileRunning { get; set; } = true;
+    /// <summary>オーディオプレイヤーの接続検出時に画面上部の通知バナーを表示する</summary>
+    public bool ShowPlayerConnectedBanner { get; set; } = true;
+
     public static UserPreferences Load(string? path = null)
     {
         path ??= DefaultPath;

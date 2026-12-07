@@ -172,6 +172,11 @@ public sealed class PersistenceTests
             ExportEmbeddedCoverArt = true,
             ExportEmbeddedLyrics = true,
             QualityFilter = AudioQualityFilter.HiResAndAbove,
+            LyricsPreferSyncedLrc = false,
+            LyricsEmbedInAudioFile = true,
+            ConfirmBeforePlayerTransfer = false,
+            ConfirmBeforeTagWrite = false,
+            NotifyOnPlayerTransferComplete = false,
         };
         Assert.True(prefs.Save(path));
 
@@ -180,11 +185,21 @@ public sealed class PersistenceTests
         Assert.Equal("folder", loaded.CoverArtBaseName);
         Assert.True(loaded.ExportEmbeddedLyrics);
         Assert.Equal(AudioQualityFilter.HiResAndAbove, loaded.QualityFilter);
+        Assert.False(loaded.LyricsPreferSyncedLrc);
+        Assert.True(loaded.LyricsEmbedInAudioFile);
+        Assert.False(loaded.ConfirmBeforePlayerTransfer);
+        Assert.False(loaded.ConfirmBeforeTagWrite);
+        Assert.False(loaded.NotifyOnPlayerTransferComplete);
 
         // 破損時は .bak に退避して既定値で起動
         File.WriteAllText(path, "{ broken json");
         var recovered = UserPreferences.Load(path);
         Assert.Equal("cover", recovered.CoverArtBaseName);
+        Assert.True(recovered.LyricsPreferSyncedLrc);
+        Assert.False(recovered.LyricsEmbedInAudioFile);
+        Assert.True(recovered.ConfirmBeforePlayerTransfer);
+        Assert.True(recovered.ConfirmBeforeTagWrite);
+        Assert.True(recovered.NotifyOnPlayerTransferComplete);
         Assert.True(File.Exists(path + ".bak"));
     }
 

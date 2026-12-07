@@ -45,12 +45,15 @@
 
         <!-- アルバムジャケット / 曲カード 共通右クリックメニュー（プレイヤー転送オプション付き） -->
         <ContextMenu x:Key="LibraryItemContextMenu" x:Shared="False">
-            <MenuItem Header="開く（アルバムは曲一覧・曲は再生）"
+            <MenuItem Header="再生（アルバムは 1 曲目から）"
                       Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                       CommandParameter="{Binding}"/>
             <MenuItem Header="プレイヤーへ転送">
                 <MenuItem Header="既定のプレイヤーへすぐ転送"
                           Command="{Binding PlacementTarget.Tag.TransferSelectedToDefaultCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <MenuItem Header="更新タグをプレイヤーへ同期（上書き）"
+                          Command="{Binding PlacementTarget.Tag.SyncUpdatedSelectedToPlayerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.HasSelectedNeedsUpdate, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"/>
                 <MenuItem Header="空き容量で自動振り分け転送（複数ストレージ）"
                           Command="{Binding PlacementTarget.Tag.AutoSplitTransferSelectedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Visibility="{Binding PlacementTarget.Tag.Player.HasMultipleStorages, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"/>
@@ -83,12 +86,31 @@
                           Command="{Binding PlacementTarget.Tag.OpenPlayerTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
             </MenuItem>
             <Separator/>
-            <MenuItem Header="タグを編集"
+            <MenuItem Header="歌詞をダウンロード (LRCLIB)"
+                      Command="{Binding PlacementTarget.Tag.DownloadItemLyricsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                      CommandParameter="{Binding}"/>
+            <MenuItem Header="タグを編集（右ペイン）"
                       Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                       CommandParameter="{Binding}"/>
-            <MenuItem Header="タグ整備で開く（作曲・編曲・作詞の取得など）"
-                      Command="{Binding PlacementTarget.Tag.OpenInTagManagerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                      CommandParameter="{Binding}"/>
+            <MenuItem Header="タグ整備・歌詞で開く">
+                <MenuItem Header="タグ一覧・テーブル編集で開く"
+                          Command="{Binding PlacementTarget.Tag.OpenInTagManagerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          CommandParameter="{Binding}"/>
+                <MenuItem Header="MusicBrainz でクレジットを検索"
+                          Command="{Binding PlacementTarget.Tag.SearchMusicBrainzInTagManagerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          CommandParameter="{Binding}"/>
+                <MenuItem Header="VocaDB でクレジットを検索"
+                          Command="{Binding PlacementTarget.Tag.SearchVocaDbInTagManagerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          CommandParameter="{Binding}"/>
+                <MenuItem Header="歌詞ダウンロード画面で細かく選ぶ"
+                          Command="{Binding PlacementTarget.Tag.OpenInLyricsDownloaderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          CommandParameter="{Binding}"/>
+                <Separator/>
+                <MenuItem Header="同期歌詞 (.lrc) 優先" IsCheckable="True" StaysOpenOnClick="True"
+                          IsChecked="{Binding PlacementTarget.Tag.TagManager.PreferSyncedLrc, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <MenuItem Header="音声ファイルへも歌詞を埋め込む" IsCheckable="True" StaysOpenOnClick="True"
+                          IsChecked="{Binding PlacementTarget.Tag.TagManager.EmbedDownloadedLyrics, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+            </MenuItem>
             <Separator/>
             <MenuItem Header="エクスプローラーで表示"
                       Command="{Binding PlacementTarget.Tag.ShowInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -98,7 +120,7 @@
                       CommandParameter="{Binding}"/>
         </ContextMenu>
 
-        <!-- 右ペイン収録曲リスト用右クリックメニュー（選択曲／チェック曲を対象に転送・再生・タグ編集） -->
+        <!-- 右ペイン収録曲リスト用右クリックメニュー（選択曲／チェック曲を対象に転送・再生・歌詞DL・タグ編集） -->
         <ContextMenu x:Key="AlbumTrackContextMenu" x:Shared="False">
             <MenuItem Header="この曲を再生"
                       Command="{Binding PlacementTarget.Tag.PlayAlbumTrackCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -106,6 +128,9 @@
             <MenuItem Header="選択・チェック曲をプレイヤーへ転送">
                 <MenuItem Header="既定のプレイヤーへすぐ転送"
                           Command="{Binding PlacementTarget.Tag.TransferActionTargetToDefaultCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <MenuItem Header="更新タグをプレイヤーへ同期（上書き）"
+                          Command="{Binding PlacementTarget.Tag.SyncUpdatedActionTargetToPlayerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.HasActionTargetNeedsUpdate, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"/>
                 <MenuItem Header="空き容量で自動振り分け転送（複数ストレージ）"
                           Command="{Binding PlacementTarget.Tag.AutoSplitTransferActionTargetCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Visibility="{Binding PlacementTarget.Tag.Player.HasMultipleStorages, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"/>
@@ -138,10 +163,25 @@
                           Command="{Binding PlacementTarget.Tag.OpenPlayerTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
             </MenuItem>
             <Separator/>
-            <MenuItem Header="タグを編集"
+            <MenuItem Header="選択・チェック曲の歌詞をダウンロード (LRCLIB)"
+                      Command="{Binding PlacementTarget.Tag.DownloadActionTargetLyricsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+            <MenuItem Header="タグを編集（右ペイン）"
                       Command="{Binding PlacementTarget.Tag.EditActionTargetTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
-            <MenuItem Header="タグ整備で開く（作曲・編曲・作詞の取得など）"
-                      Command="{Binding PlacementTarget.Tag.OpenActionTargetInTagManagerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+            <MenuItem Header="タグ整備・歌詞で開く">
+                <MenuItem Header="タグ一覧・テーブル編集で開く"
+                          Command="{Binding PlacementTarget.Tag.OpenActionTargetInTagManagerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <MenuItem Header="MusicBrainz でクレジットを検索"
+                          Command="{Binding PlacementTarget.Tag.SearchActionTargetMusicBrainzCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <MenuItem Header="VocaDB でクレジットを検索"
+                          Command="{Binding PlacementTarget.Tag.SearchActionTargetVocaDbCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <MenuItem Header="歌詞ダウンロード画面で細かく選ぶ"
+                          Command="{Binding PlacementTarget.Tag.OpenActionTargetInLyricsDownloaderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <Separator/>
+                <MenuItem Header="同期歌詞 (.lrc) 優先" IsCheckable="True" StaysOpenOnClick="True"
+                          IsChecked="{Binding PlacementTarget.Tag.TagManager.PreferSyncedLrc, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                <MenuItem Header="音声ファイルへも歌詞を埋め込む" IsCheckable="True" StaysOpenOnClick="True"
+                          IsChecked="{Binding PlacementTarget.Tag.TagManager.EmbedDownloadedLyrics, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+            </MenuItem>
             <Separator/>
             <MenuItem Header="エクスプローラーで表示"
                       Command="{Binding PlacementTarget.Tag.ShowActionTargetInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
@@ -319,6 +359,9 @@
             <ui:TitleBar.TrailingContent>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
                     <TextBlock Text="{Binding AppVersion}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <ui:Button Content="設定" Icon="{ui:SymbolIcon Settings24}"
+                               Command="{Binding OpenSettingsTabCommand}" Padding="8,3" Margin="0,0,6,0" FontSize="11.5"
+                               ToolTip="確認・警告ダイアログや表示の設定を開きます"/>
                     <ui:Button Content="{Binding ThemeButtonText}" Icon="{ui:SymbolIcon WeatherMoon24}"
                                Command="{Binding ToggleThemeCommand}" Padding="8,3" FontSize="11.5"
                                ToolTip="ライト表示とダーク表示を切り替えます"/>
@@ -364,6 +407,52 @@
                 </DockPanel>
             </Border>
 
+            <!-- ======================= プレイヤー転送キューバー（転送中・待機あり時のみ表示） ======================= -->
+            <Border DockPanel.Dock="Top" DataContext="{Binding Player}"
+                    Background="#1A0EA5E9" BorderBrush="#0EA5E9" BorderThickness="1" CornerRadius="8"
+                    Padding="10,6" Margin="0,0,0,6"
+                    Visibility="{Binding ShowTransferQueueBar, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <TextBlock Text="{Binding TransferQueueSummary}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <Button Content="待機キューをクリア" Style="{StaticResource SmallButton}" Margin="0"
+                                    Command="{Binding ClearTransferQueueCommand}"
+                                    Visibility="{Binding HasQueuedTransfers, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="待機中の転送予約をすべて取り消します（現在転送中のジョブは継続します）"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="Headphones24" Foreground="#0EA5E9" Margin="0,0,6,0"/>
+                            <TextBlock Text="転送中:" FontWeight="Bold" Foreground="#0284C7" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="{Binding CurrentTransferJobText}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <ItemsControl ItemsSource="{Binding TransferQueue}" Margin="0,4,0,0"
+                                  Visibility="{Binding HasQueuedTransfers, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:QueuedTransferJob}">
+                                <Border CornerRadius="4" Padding="6,2" Margin="0,2,6,0"
+                                        Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="待機:" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding SummaryText}" FontSize="11" VerticalAlignment="Center" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
+                                        <Button Content="×" Padding="5,0" Margin="6,0,0,0" MinWidth="18" FontSize="10.5" VerticalAlignment="Center"
+                                                Command="{Binding DataContext.RemoveQueuedJobCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="この待機ジョブをキューから除外します"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
             <!-- ======================= ステータスバー ======================= -->
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusMessage}" Style="{StaticResource Hint}" Margin="4,5,0,0"
                        Visibility="{Binding StatusMessage, Converter={StaticResource BoolToVis}}"/>
@@ -388,22 +477,28 @@
                             <DockPanel LastChildFill="False">
                                 <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                                     <ui:Button Content="フォルダを読み込む" Appearance="Primary" Icon="{ui:SymbolIcon FolderOpen24}"
-                                               Padding="11,5" Margin="0,0,6,0" Command="{Binding ImportFolderCommand}"
+                                               Padding="11,5" Margin="0,0,6,2" Command="{Binding ImportFolderCommand}"
                                                ToolTip="音楽フォルダを選んでスキャン（ファイル変更なし）し、すぐにライブラリへ表示します"/>
                                     <ui:Button Content="整理・取り込みへ" Icon="{ui:SymbolIcon FolderArrowRight24}"
-                                               Padding="10,5" Margin="0,0,6,0" Command="{Binding OpenOrganizeTabCommand}"
+                                               Padding="10,5" Margin="0,0,6,2" Command="{Binding OpenOrganizeTabCommand}"
                                                ToolTip="フォルダ整理（COPY / MOVE）や重複チェックを行う「整理・取り込み」タブを開きます"/>
+                                    <ui:Button Content="タグ整備・歌詞" Icon="{ui:SymbolIcon Tag24}"
+                                               Padding="10,5" Margin="0,0,6,2" Command="{Binding OpenTagManagerTabCommand}"
+                                               ToolTip="選択中のアルバムを対象にタグ整備・クレジット取得を開きます（未選択時はタグ整備タブを開きます）"/>
+                                    <ui:Button Content="{Binding VisibleLyricsDownloadLabel}" Icon="{ui:SymbolIcon CloudArrowDown24}"
+                                               Padding="10,5" Margin="0,0,6,2" Command="{Binding DownloadVisibleLyricsCommand}"
+                                               ToolTip="現在表示（絞り込み）中の歌詞がない曲の歌詞を LRCLIB からまとめてダウンロードします"/>
                                     <ui:Button Content="DAP 照合スキャン" Icon="{ui:SymbolIcon ArrowSync24}"
-                                               Padding="10,5" Margin="0,0,6,0" Command="{Binding ScanPlayersCommand}"
+                                               Padding="10,5" Margin="0,0,6,2" Command="{Binding ScanPlayersCommand}"
                                                ToolTip="接続中のオーディオプレイヤーとライブラリを照合し、転送済みアルバム・曲をハイライト表示します"/>
                                     <ui:Button Content="プレイヤー同期" Icon="{ui:SymbolIcon Headphones24}"
-                                               Padding="10,5" Margin="0,0,6,0" Command="{Binding OpenPlayerTabCommand}"
+                                               Padding="10,5" Margin="0,0,6,2" Command="{Binding OpenPlayerTabCommand}"
                                                ToolTip="オーディオプレイヤーとの詳細比較・一括同期タブを開きます"/>
                                     <ui:Button Content="タグ変更を元に戻す" Icon="{ui:SymbolIcon ArrowUndo24}"
-                                               Padding="10,5" Margin="0,0,6,0" Command="{Binding UndoTagEditCommand}"
+                                               Padding="10,5" Margin="0,0,6,2" Command="{Binding UndoTagEditCommand}"
                                                Visibility="{Binding CanUndoTagEdit, Converter={StaticResource BoolToVis}}"
                                                ToolTip="直前に書き換えたタグ変更を元に戻します"/>
-                                    <Border CornerRadius="10" Padding="8,2" Margin="2,0,0,0" VerticalAlignment="Center"
+                                    <Border CornerRadius="10" Padding="8,2" Margin="2,0,0,2" VerticalAlignment="Center"
                                             Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1"
                                             Visibility="{Binding Player, Converter={StaticResource BoolToVis}}">
                                         <TextBlock Text="{Binding Player.ConnectedSummaryText}" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
@@ -458,6 +553,8 @@
                             <CheckBox Content="Off Vocal / Inst を隠す" IsChecked="{Binding HideOffVocal}" Margin="10,0,8,4"
                                       ToolTip="曲名に Off Vocal / Instrumental / カラオケ 等を含む曲を非表示にします"/>
                             <CheckBox Content="歌詞ありのみ" IsChecked="{Binding OnlyWithLyrics}" Margin="0,0,8,4"/>
+                            <CheckBox Content="歌詞なしのみ" IsChecked="{Binding OnlyWithoutLyrics}" Margin="0,0,8,4"
+                                      ToolTip="歌詞ファイル・埋め込み歌詞が無い曲／アルバムだけに絞り込みます"/>
                             <CheckBox Content="ジャケ無しのみ" IsChecked="{Binding OnlyWithoutArtwork}" Margin="0,0,8,4"/>
                             <CheckBox Content="重複も表示" IsChecked="{Binding IncludeDuplicates}" Margin="0,0,8,4"/>
                             <CheckBox Content="見つからない曲も表示" IsChecked="{Binding IncludeMissing}" Margin="0,0,8,4"/>
@@ -469,14 +566,27 @@
                         <TextBlock DockPanel.Dock="Top" Text="{Binding YearFilterError}" Foreground="#EF4444" FontSize="11.5" Margin="2,0,0,4"
                                    Visibility="{Binding YearFilterError, Converter={StaticResource BoolToVis}}"/>
 
-                        <!-- アルバム内パンくずバー -->
+                        <!-- 複数選択アクションバー（2 件以上選択中のみ表示） -->
                         <Border DockPanel.Dock="Top" Background="{DynamicResource InfoBannerBgBrush}" BorderBrush="{DynamicResource InfoBannerBorderBrush}"
-                                BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,0,6"
-                                Visibility="{Binding IsInsideAlbum, Converter={StaticResource BoolToVis}}">
-                            <DockPanel>
-                                <ui:Button DockPanel.Dock="Left" Content="アルバム一覧へ戻る" Icon="{ui:SymbolIcon ArrowLeft24}" Padding="10,3"
-                                           Command="{Binding BackToAlbumsCommand}" Margin="0,0,10,0"/>
-                                <TextBlock Text="{Binding OpenedAlbumTitle}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,6"
+                                Visibility="{Binding HasMultipleSelection, Converter={StaticResource BoolToVis}}">
+                            <DockPanel LastChildFill="False">
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding MultiSelectionBannerText}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <ui:Button Content="{Binding ActionTransferLabel}" Appearance="Primary" Icon="{ui:SymbolIcon Headphones24}" Padding="9,3" Margin="0,0,6,0"
+                                               Command="{Binding TransferActionTargetToDefaultCommand}"/>
+                                    <ui:Button Content="更新タグ同期" Icon="{ui:SymbolIcon ArrowSync24}" Padding="9,3" Margin="0,0,6,0"
+                                               Command="{Binding SyncUpdatedActionTargetToPlayerCommand}"
+                                               Visibility="{Binding HasActionTargetNeedsUpdate, Converter={StaticResource BoolToVis}}"
+                                               ToolTip="PC 側でタグを更新した曲をプレイヤーへ上書き同期します"/>
+                                    <ui:Button Content="{Binding ActionLyricsDownloadLabel}" Icon="{ui:SymbolIcon CloudArrowDown24}" Padding="9,3" Margin="0,0,6,0"
+                                               Command="{Binding DownloadActionTargetLyricsCommand}"/>
+                                    <Button Content="タグ一括編集" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding EditActionTargetTagsCommand}"/>
+                                    <Button Content="歌詞画面で開く" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding OpenActionTargetInLyricsDownloaderCommand}"/>
+                                    <Button Content="すべて選択" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding SelectAllItemsCommand}" ToolTip="Ctrl+A"/>
+                                    <Button Content="選択解除" Style="{StaticResource SmallButton}" Margin="0" Command="{Binding ClearSelectionCommand}" ToolTip="Esc"/>
+                                </WrapPanel>
                             </DockPanel>
                         </Border>
 
@@ -538,19 +648,13 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:LibraryItemViewModel}">
-                                                    <Border Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                    <Border x:Name="CardRoot"
+                                                            Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                             Margin="4" Padding="6" CornerRadius="6" BorderThickness="2" Cursor="Hand"
                                                             ToolTip="{Binding Tooltip}"
+                                                            PreviewMouseLeftButtonDown="OnLibraryCardLeftButtonDown"
                                                             PreviewMouseRightButtonDown="OnLibraryCardRightButtonDown"
                                                             ContextMenu="{StaticResource LibraryItemContextMenu}">
-                                                        <Border.InputBindings>
-                                                            <MouseBinding Gesture="LeftClick"
-                                                                          Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                                                          CommandParameter="{Binding}"/>
-                                                            <MouseBinding Gesture="LeftDoubleClick"
-                                                                          Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                                                          CommandParameter="{Binding}"/>
-                                                        </Border.InputBindings>
                                                         <Border.Tag>
                                                             <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListBox}"/>
                                                         </Border.Tag>
@@ -568,6 +672,11 @@
                                                                     <DataTrigger Binding="{Binding IsPartiallyTransferredOnDevice}" Value="True">
                                                                         <Setter Property="BorderBrush" Value="#0EA5E9"/>
                                                                         <Setter Property="Background" Value="#200EA5E9"/>
+                                                                    </DataTrigger>
+                                                                    <!-- タグ更新あり（要同期）: 紫ハイライト -->
+                                                                    <DataTrigger Binding="{Binding IsNeedsUpdateOnDevice}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="#7C3AED"/>
+                                                                        <Setter Property="Background" Value="#2B7C3AED"/>
                                                                     </DataTrigger>
                                                                     <!-- 複数ストレージ重複: アンバーハイライト -->
                                                                     <DataTrigger Binding="{Binding IsDuplicatedOnDevice}" Value="True">
@@ -593,7 +702,7 @@
                                                                 <ui:SymbolIcon Symbol="MusicNote224" FontSize="36" Foreground="#94A3B8"
                                                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                                 <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
-                                                                <!-- 左端の転送ステータスアクセントバー（全曲=緑 / 一部=水色 / 重複=アンバー・選択中も消えない） -->
+                                                                <!-- 左端の転送ステータスアクセントバー（全曲=緑 / 一部=水色 / タグ更新=紫 / 重複=アンバー・選択中も消えない） -->
                                                                 <Border Width="4" HorizontalAlignment="Left" VerticalAlignment="Stretch"
                                                                         Visibility="{Binding IsTransferredOnDevice, Converter={StaticResource BoolToVis}}">
                                                                     <Border.Style>
@@ -602,6 +711,9 @@
                                                                             <Style.Triggers>
                                                                                 <DataTrigger Binding="{Binding IsPartiallyTransferredOnDevice}" Value="True">
                                                                                     <Setter Property="Background" Value="#0284C7"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IsNeedsUpdateOnDevice}" Value="True">
+                                                                                    <Setter Property="Background" Value="#7C3AED"/>
                                                                                 </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding IsDuplicatedOnDevice}" Value="True">
                                                                                     <Setter Property="Background" Value="#D97706"/>
@@ -625,6 +737,9 @@
                                                                                 <DataTrigger Binding="{Binding IsPartiallyTransferredOnDevice}" Value="True">
                                                                                     <Setter Property="Background" Value="#0284C7"/>
                                                                                 </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IsNeedsUpdateOnDevice}" Value="True">
+                                                                                    <Setter Property="Background" Value="#7C3AED"/>
+                                                                                </DataTrigger>
                                                                                 <DataTrigger Binding="{Binding IsDuplicatedOnDevice}" Value="True">
                                                                                     <Setter Property="Background" Value="#D97706"/>
                                                                                 </DataTrigger>
@@ -632,6 +747,30 @@
                                                                         </Style>
                                                                     </Border.Style>
                                                                     <TextBlock Text="{Binding DeviceBadgeText}" Foreground="White" FontSize="10" FontWeight="Bold"/>
+                                                                </Border>
+                                                                <!-- 左下の複数選択チェックボックス（ホバー時・選択中・複数選択中に表示） -->
+                                                                <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6,0,0,5" CornerRadius="4" Padding="2"
+                                                                        Background="#CC0F172A">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IsMouseOver, ElementName=CardRoot}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding DataContext.HasMultipleSelection, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <CheckBox IsChecked="{Binding IsSelected, Mode=OneWay}" Margin="0" Focusable="False"
+                                                                              Command="{Binding DataContext.ToggleItemSelectionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                                              CommandParameter="{Binding}"
+                                                                              ToolTip="複数選択に追加・解除（Ctrl / Shift クリックでも選択できます）"/>
                                                                 </Border>
                                                                 <TextBlock Text="{Binding Stars}" Foreground="#FACC15" FontSize="13"
                                                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,3">
@@ -642,7 +781,17 @@
                                                             </Grid>
                                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
                                                             <TextBlock Text="{Binding Caption}" Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-                                                            <TextBlock Text="{Binding SubCaption}" Style="{StaticResource Hint}" FontSize="10.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                            <DockPanel LastChildFill="True" Margin="0,1,0,0">
+                                                                <ui:Button DockPanel.Dock="Right" Padding="4,1" Margin="4,0,0,0" Focusable="False"
+                                                                           Command="{Binding DataContext.DownloadSingleItemLyricsCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                                           CommandParameter="{Binding}"
+                                                                           Visibility="{Binding HasMissingLyricsForDownload, Converter={StaticResource BoolToVis}}"
+                                                                           ToolTip="{Binding LyricsDownloadTooltip}">
+                                                                    <ui:SymbolIcon Symbol="CloudArrowDown24" FontSize="13"/>
+                                                                </ui:Button>
+                                                                <TextBlock Text="{Binding SubCaption}" Style="{StaticResource Hint}" FontSize="10.5"
+                                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                            </DockPanel>
                                                         </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
@@ -665,17 +814,17 @@
                                 </WrapPanel>
                             </StackPanel>
 
-                            <!-- 右側ワークスペース（アルバムヘッダー + 収録曲セレクター + 詳細/歌詞/タグ編集 + スコープ連動アクション） -->
+                            <!-- 右側ワークスペース（アルバムヘッダー + 収録曲セレクター / 複数選択一覧 + 詳細/歌詞/タグ編集 + スコープ連動アクション） -->
                             <Border Grid.Column="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                                     CornerRadius="6" Padding="10">
                                 <Grid>
                                     <!-- 未選択時ガイド -->
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="320"
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="330"
                                                 Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                                         <ui:SymbolIcon Symbol="MusicNote224" FontSize="40" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,0,0,10"/>
                                         <TextBlock Text="左のアルバム一覧からアルバムを選ぶと、収録曲一覧・DAP 転送状況・歌詞・タグ編集をここで操作できます。"
                                                    Style="{StaticResource Hint}" FontSize="12.5" TextAlignment="Center" Margin="0,0,0,8"/>
-                                        <TextBlock Text="・アルバムジャケット右クリック → プレイヤーへ直接転送&#x0a;・収録曲をクリック → 曲ごとの詳細 / 歌詞 / タグ編集&#x0a;・収録曲をチェック → 選んだ曲だけ DAP 転送や一括編集"
+                                        <TextBlock Text="・Ctrl / Shift クリックまたはカード左下のチェック → 複数アルバムをまとめて選択&#x0a;・アルバム右下のアイコン／右クリック → 歌詞を直接ダウンロード&#x0a;・アルバム右クリック → プレイヤー転送 / MusicBrainz・VocaDB クレジット取得&#x0a;・収録曲をクリック・チェック → 曲ごとの歌詞閲覧・DAP 転送・一括編集"
                                                    Style="{StaticResource Hint}" TextAlignment="Left" LineHeight="20"/>
                                     </StackPanel>
 
@@ -688,7 +837,7 @@
                                             <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
 
-                                        <!-- Row 0: コンパクトアルバムヘッダー（ジャケット右クリックでアルバム転送可） -->
+                                        <!-- Row 0: コンパクトアルバムヘッダー（ジャケット右クリックでアルバム転送・歌詞DL可） -->
                                         <Grid Grid.Row="0" Margin="0,0,0,8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="96"/>
@@ -697,7 +846,7 @@
                                             <Border Grid.Column="0" Width="96" Height="96" CornerRadius="6" ClipToBounds="True"
                                                     Background="#0F172A" Tag="{Binding}"
                                                     ContextMenu="{StaticResource LibraryItemContextMenu}"
-                                                    ToolTip="ジャケットを右クリックするとアルバムのプレイヤー転送オプションを選べます">
+                                                    ToolTip="ジャケットを右クリックすると歌詞ダウンロード・タグ整備・プレイヤー転送を選べます">
                                                 <Image Source="{Binding Preview}" Stretch="UniformToFill"/>
                                             </Border>
                                             <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
@@ -716,6 +865,9 @@
                                                                 <DataTrigger Binding="{Binding SelectedIsPartiallyTransferred}" Value="True">
                                                                     <Setter Property="Background" Value="#0284C7"/>
                                                                 </DataTrigger>
+                                                                <DataTrigger Binding="{Binding SelectedIsNeedsUpdate}" Value="True">
+                                                                    <Setter Property="Background" Value="#7C3AED"/>
+                                                                </DataTrigger>
                                                                 <DataTrigger Binding="{Binding SelectedIsDuplicated}" Value="True">
                                                                     <Setter Property="Background" Value="#D97706"/>
                                                                 </DataTrigger>
@@ -732,7 +884,7 @@
                                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4" LastChildFill="False">
                                                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding ActiveScopeLabel}" FontWeight="SemiBold" FontSize="11.5"
-                                                               Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="195"/>
+                                                               Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="175"/>
                                                     <Button Content="アルバム全体" Padding="6,1" Margin="6,0,0,0" FontSize="11"
                                                             Command="{Binding ClearTrackFocusCommand}"
                                                             Visibility="{Binding IsTrackFocused, Converter={StaticResource BoolToVis}}"
@@ -740,6 +892,9 @@
                                                 </StackPanel>
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                                     <Button Content="全選択" Padding="6,1" Margin="0,0,4,0" FontSize="11" Command="{Binding CheckAllAlbumTracksCommand}"/>
+                                                    <Button Content="歌詞なし" Padding="6,1" Margin="0,0,4,0" FontSize="11" Command="{Binding CheckMissingLyricsAlbumTracksCommand}"
+                                                            Visibility="{Binding HasMissingLyricsAlbumTracks, Converter={StaticResource BoolToVis}}"
+                                                            ToolTip="歌詞が無いボーカル曲だけをチェックします"/>
                                                     <Button Content="未転送" Padding="6,1" Margin="0,0,4,0" FontSize="11" Command="{Binding CheckUntransferredAlbumTracksCommand}"
                                                             Visibility="{Binding HasUntransferredAlbumTracks, Converter={StaticResource BoolToVis}}"
                                                             ToolTip="DAP 未転送の曲だけをチェックします"/>
@@ -777,6 +932,9 @@
                                                                         <DataTrigger Binding="{Binding IsTransferredOnDevice}" Value="True">
                                                                             <Setter Property="Background" Value="#1E10B981"/>
                                                                         </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding IsNeedsUpdateOnDevice}" Value="True">
+                                                                            <Setter Property="Background" Value="#2B7C3AED"/>
+                                                                        </DataTrigger>
                                                                         <DataTrigger Binding="{Binding IsDuplicatedOnDevice}" Value="True">
                                                                             <Setter Property="Background" Value="#24F59E0B"/>
                                                                         </DataTrigger>
@@ -793,15 +951,30 @@
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto"/>
                                                                     <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="Auto"/>
                                                                 </Grid.ColumnDefinitions>
                                                                 <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked}" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                                                 <TextBlock Grid.Column="1" Text="{Binding TrackNo}" FontFamily="Consolas, Yu Gothic UI"
                                                                            Foreground="{DynamicResource MutedBrush}" FontSize="11.5" VerticalAlignment="Center"/>
                                                                 <TextBlock Grid.Column="2" Text="{Binding Title}" FontWeight="SemiBold"
                                                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                                <TextBlock Grid.Column="3" Text="{Binding DurationText}" Style="{StaticResource Hint}"
+                                                                <Border Grid.Column="3" CornerRadius="3" Padding="4,1" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                        Visibility="{Binding HasLyrics, Converter={StaticResource BoolToVis}}">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Background" Value="#475569"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding HasSyncedLyrics}" Value="True">
+                                                                                    <Setter Property="Background" Value="#0F766E"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <TextBlock Text="{Binding LyricsBadgeText}" Foreground="White" FontSize="9" FontWeight="Bold"/>
+                                                                </Border>
+                                                                <TextBlock Grid.Column="4" Text="{Binding DurationText}" Style="{StaticResource Hint}"
                                                                            VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                                <Border Grid.Column="4" CornerRadius="3" Padding="5,1" VerticalAlignment="Center"
+                                                                <Border Grid.Column="5" CornerRadius="3" Padding="5,1" VerticalAlignment="Center"
                                                                         Background="{Binding DeviceSyncStatus, Converter={StaticResource DeviceSyncToBadge}}"
                                                                         Visibility="{Binding IsTransferredOnDevice, Converter={StaticResource BoolToVis}}">
                                                                     <TextBlock Text="{Binding DeviceBadgeText}" Foreground="White" FontSize="9.5" FontWeight="Bold"/>
@@ -813,10 +986,56 @@
                                             </ListBox>
                                         </DockPanel>
 
-                                        <!-- Row 1 代替（1曲表示モード時のみジャケット拡大） -->
+                                        <!-- Row 1 代替（複数選択時: 選択中のアルバム／曲一覧） -->
+                                        <DockPanel Grid.Row="1" Margin="0,0,0,6" Visibility="{Binding HasMultipleSelection, Converter={StaticResource BoolToVis}}">
+                                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4" LastChildFill="False">
+                                                <TextBlock DockPanel.Dock="Left" Text="{Binding MultiSelectionBannerText}" FontWeight="SemiBold" FontSize="11.5"
+                                                           Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="すべて選択" Padding="6,1" Margin="0,0,4,0" FontSize="11" Command="{Binding SelectAllItemsCommand}" ToolTip="Ctrl+A"/>
+                                                    <Button Content="選択解除" Padding="6,1" FontSize="11" Command="{Binding ClearSelectionCommand}" ToolTip="Esc"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <ListBox ItemsSource="{Binding SelectedItems}" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                <ListBox.ItemContainerStyle>
+                                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                                        <Setter Property="Padding" Value="0"/>
+                                                        <Setter Property="Margin" Value="0,1"/>
+                                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                                    </Style>
+                                                </ListBox.ItemContainerStyle>
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type vm:LibraryItemViewModel}">
+                                                        <Border Padding="5,4" CornerRadius="4">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="32"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Grid.Column="0" Width="28" Height="28" CornerRadius="3" ClipToBounds="True" Background="#1E293B" VerticalAlignment="Center">
+                                                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" Margin="6,0,6,0" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding SubCaption}" Style="{StaticResource Hint}" FontSize="10.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                                </StackPanel>
+                                                                <Button Grid.Column="2" Content="×" Padding="6,1" FontSize="11" VerticalAlignment="Center"
+                                                                        Command="{Binding DataContext.RemoveFromSelectionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        ToolTip="選択から外す"/>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </DockPanel>
+
+                                        <!-- Row 1 代替（1曲表示モード・単一選択時のみジャケット拡大） -->
                                         <Border Grid.Row="1" Margin="0,0,0,6" Background="#0F172A" CornerRadius="6" ClipToBounds="True"
                                                 Tag="{Binding}" ContextMenu="{StaticResource LibraryItemContextMenu}"
-                                                Visibility="{Binding HasAlbumTracks, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                                Visibility="{Binding HasSingleTrackPreview, Converter={StaticResource BoolToVis}}">
                                             <Image Source="{Binding Preview}" Stretch="Uniform"/>
                                         </Border>
 
@@ -843,28 +1062,51 @@
                                             </TabItem>
                                             <TabItem Header="歌詞">
                                                 <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Top" Text="{Binding SelectedLyricsSource, StringFormat=読み込み元: {0}}"
-                                                               Style="{StaticResource Hint}" Margin="0,0,0,4"
-                                                               Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}}"/>
-                                                    <TextBlock Text="上の収録曲をクリックすると歌詞が表示されます（歌詞が無い場合は「タグ整備・歌詞」から取得できます）。"
-                                                               Style="{StaticResource Hint}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="12"
-                                                               Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"/>
-                                                    <TextBox Text="{Binding SelectedLyrics, Mode=OneWay}" IsReadOnly="True"
-                                                             BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
-                                                             VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
-                                                             FontFamily="Yu Gothic UI, Consolas" FontSize="12"
-                                                             Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}}"/>
+                                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4"
+                                                               Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}}">
+                                                        <Button DockPanel.Dock="Right" Content="ファイルを開く" Padding="6,1" FontSize="11"
+                                                                Command="{Binding OpenLyricsCommand}"
+                                                                Visibility="{Binding HasSelectedExternalLyrics, Converter={StaticResource BoolToVis}}"/>
+                                                        <TextBlock Text="{Binding SelectedLyricsSource, StringFormat=読み込み元: {0}}"
+                                                                   Style="{StaticResource Hint}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                    </DockPanel>
+                                                    <Grid>
+                                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="350"
+                                                                    Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                                            <TextBlock Text="{Binding ActionLyricsEmptyHint}"
+                                                                       Style="{StaticResource Hint}" TextAlignment="Center" Margin="8,4,8,10"/>
+                                                            <ui:Button Content="{Binding ActionLyricsDownloadLabel}" Appearance="Primary"
+                                                                       Icon="{ui:SymbolIcon CloudArrowDown24}" Padding="12,5" HorizontalAlignment="Center"
+                                                                       Command="{Binding DownloadActionTargetLyricsCommand}"
+                                                                       ToolTip="LRCLIB から同期歌詞 (.lrc) またはテキスト歌詞 (.txt) を直接ダウンロードして曲の隣に保存します"/>
+                                                            <WrapPanel HorizontalAlignment="Center" Margin="0,8,0,0"
+                                                                       Visibility="{Binding TagManager, Converter={StaticResource BoolToVis}}">
+                                                                <CheckBox Content="同期歌詞 (.lrc) 優先" IsChecked="{Binding TagManager.PreferSyncedLrc}" Margin="0,0,10,0"/>
+                                                                <CheckBox Content="ファイルへ埋め込む" IsChecked="{Binding TagManager.EmbedDownloadedLyrics}" Margin="0"/>
+                                                            </WrapPanel>
+                                                            <Button Content="歌詞ダウンロード画面で細かく選ぶ" Style="{StaticResource LinkButton}"
+                                                                    HorizontalAlignment="Center" Margin="0,6,0,0" FontSize="11.5"
+                                                                    Command="{Binding OpenActionTargetInLyricsDownloaderCommand}"/>
+                                                        </StackPanel>
+                                                        <TextBox Text="{Binding SelectedLyrics, Mode=OneWay}" IsReadOnly="True"
+                                                                 BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
+                                                                 VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                                                 FontFamily="Yu Gothic UI, Consolas" FontSize="12"
+                                                                 Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}}"/>
+                                                    </Grid>
                                                 </DockPanel>
                                             </TabItem>
                                             <TabItem Header="タグ編集">
                                                 <DockPanel>
                                                     <TextBlock DockPanel.Dock="Top" Text="{Binding EditTargetText}" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
                                                     <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0" Visibility="{Binding CanEditTags, Converter={StaticResource BoolToVis}}">
-                                                        <ui:Button Content="タグを書き込む" Appearance="Primary" Icon="{ui:SymbolIcon Save24}" Padding="10,4" Margin="0,0,6,0"
+                                                        <ui:Button Content="タグを書き込む" Appearance="Primary" Icon="{ui:SymbolIcon Save24}" Padding="10,4" Margin="0,0,6,2"
                                                                    Command="{Binding SaveTagsCommand}"
                                                                    ToolTip="変更した項目だけを書き込みます。書き換え前のタグは保存され、元に戻せます (Ctrl+S)"/>
-                                                        <Button Content="元の値に戻す" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Command="{Binding RevertTagEditsCommand}"/>
-                                                        <Button Content="テーブルで詳細編集・取得" Style="{StaticResource SmallButton}" Margin="0" Command="{Binding OpenActionTargetInTagManagerCommand}"
+                                                        <Button Content="戻す" Style="{StaticResource SmallButton}" Margin="0,0,6,2" Command="{Binding RevertTagEditsCommand}"/>
+                                                        <Button Content="MusicBrainz 取得" Style="{StaticResource SmallButton}" Margin="0,0,6,2" Command="{Binding SearchActionTargetMusicBrainzCommand}"
+                                                                ToolTip="対象アルバムでタグ整備を開き、MusicBrainz から作曲・編曲・作詞などのクレジットをすぐ検索します"/>
+                                                        <Button Content="テーブル詳細編集" Style="{StaticResource SmallButton}" Margin="0,0,0,2" Command="{Binding OpenActionTargetInTagManagerCommand}"
                                                                 ToolTip="対象アルバムの全曲をテーブル表示で開き、既存タグとオンライン取得タグを色分け比較しながら一括編集できます"/>
                                                     </WrapPanel>
                                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -893,8 +1135,16 @@
                                             <ui:Button Content="{Binding ActionTransferLabel}" Appearance="Primary" Icon="{ui:SymbolIcon Headphones24}" Padding="9,4" Margin="0,0,6,4"
                                                        Command="{Binding TransferActionTargetToDefaultCommand}"
                                                        ToolTip="選択曲・チェック曲・アルバム全曲を接続中プレイヤーへ転送します（右クリックで送信先や除外オプションを変更できます）"/>
+                                            <ui:Button Content="更新タグ同期" Icon="{ui:SymbolIcon ArrowSync24}" Padding="9,4" Margin="0,0,6,4"
+                                                       Command="{Binding SyncUpdatedActionTargetToPlayerCommand}"
+                                                       Visibility="{Binding HasActionTargetNeedsUpdate, Converter={StaticResource BoolToVis}}"
+                                                       ToolTip="PC 側でタグを更新した曲を接続中プレイヤーへ上書き同期します"/>
+                                            <ui:Button Content="{Binding ActionLyricsDownloadLabel}" Icon="{ui:SymbolIcon CloudArrowDown24}" Padding="9,4" Margin="0,0,6,4"
+                                                       Command="{Binding DownloadActionTargetLyricsCommand}"
+                                                       ToolTip="選択曲・チェック曲・アルバムの未取得曲の歌詞を LRCLIB から直接ダウンロードします"/>
+                                            <Button Content="タグ整備" Style="{StaticResource SmallButton}" Margin="0,0,6,4" Command="{Binding OpenActionTargetInTagManagerCommand}"
+                                                    ToolTip="対象アルバムのタグ一覧・クレジット取得テーブルを開きます"/>
                                             <Button Content="{Binding ActionOpenLabel}" Style="{StaticResource SmallButton}" Margin="0,0,6,4" Command="{Binding OpenActionTargetCommand}"/>
-                                            <Button Content="タグ整備" Style="{StaticResource SmallButton}" Margin="0,0,6,4" Command="{Binding OpenActionTargetInTagManagerCommand}"/>
                                             <Button Content="フォルダ" Style="{StaticResource SmallButton}" Margin="0,0,6,4" Command="{Binding ShowActionTargetInExplorerCommand}"/>
                                             <Button Content="歌詞ファイル" Style="{StaticResource SmallButton}" Margin="0,0,0,4" Command="{Binding OpenLyricsCommand}"
                                                     Visibility="{Binding HasSelectedExternalLyrics, Converter={StaticResource BoolToVis}}"/>
@@ -1462,7 +1712,7 @@
                         </Border>
 
                         <!-- KPI サマリー -->
-                        <UniformGrid DockPanel.Dock="Top" Rows="1" Columns="5" Margin="0,0,0,6"
+                        <UniformGrid DockPanel.Dock="Top" Rows="1" Columns="6" Margin="0,0,0,6"
                                      Visibility="{Binding HasComparison, Converter={StaticResource BoolToVis}}">
                             <Border Style="{StaticResource Tile}" Background="#2563EB" Padding="8,6">
                                 <StackPanel>
@@ -1474,6 +1724,12 @@
                                 <StackPanel>
                                     <TextBlock Text="{Binding TransferredCount, StringFormat={}{0:N0}}" Style="{StaticResource TileValue}" FontSize="19"/>
                                     <TextBlock Text="転送済み（いずれか）" Style="{StaticResource TileLabel}" FontSize="11"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Tile}" Background="#7C3AED" Padding="8,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding NeedsUpdateCount, StringFormat={}{0:N0}}" Style="{StaticResource TileValue}" FontSize="19"/>
+                                    <TextBlock Text="タグ更新あり（要同期）" Style="{StaticResource TileLabel}" FontSize="11"/>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Tile}" Background="#475569" Padding="8,6">
@@ -1496,9 +1752,9 @@
                             </Border>
                         </UniformGrid>
 
-                        <!-- 操作パネル（PC → プレイヤー転送 / プレイヤーから取り込み・移動を視覚分離） -->
+                        <!-- 操作パネル（PC → プレイヤー転送 / プレイヤーから取り込み・移動を視覚分離。転送中もキュー追加可能） -->
                         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,6"
-                                IsEnabled="{Binding IsIdle}" Visibility="{Binding HasStorages, Converter={StaticResource BoolToVis}}">
+                                Visibility="{Binding HasStorages, Converter={StaticResource BoolToVis}}">
                             <StackPanel>
                                 <!-- PC → プレイヤー転送 -->
                                 <WrapPanel Margin="0,0,0,4">
@@ -1506,10 +1762,14 @@
                                     <ComboBox Width="200" ItemsSource="{Binding Storages}" SelectedItem="{Binding TransferTargetStorage}" Margin="0,0,6,2"/>
                                     <ui:Button Content="PC から未転送 / チェック曲を転送" Appearance="Primary" Icon="{ui:SymbolIcon ArrowUpload24}" Padding="10,4" Margin="0,0,6,2"
                                                Command="{Binding TransferToPlayerCommand}"
-                                               ToolTip="チェックした曲（チェック無しなら表示中の未転送曲すべて）を転送先ストレージへ転送します"/>
+                                               ToolTip="チェックした曲（チェック無しなら表示中の未転送曲すべて）を転送先ストレージへ転送します（転送中なら後ろにキュー追加）"/>
                                     <ui:Button Content="空き容量で自動振り分け転送" Icon="{ui:SymbolIcon SplitHorizontal24}" Padding="10,4" Margin="0,0,6,2"
                                                Command="{Binding AutoSplitTransferCommand}"
                                                ToolTip="複数ストレージ（内蔵 + microSD 等）の空き容量をもとに自動で振り分けて転送します"/>
+                                    <ui:Button Content="{Binding SyncUpdatedButtonText}" Icon="{ui:SymbolIcon ArrowSync24}" Padding="10,4" Margin="0,0,6,2"
+                                               Command="{Binding SyncUpdatedTracksCommand}"
+                                               Visibility="{Binding HasNeedsUpdateTracks, Converter={StaticResource BoolToVis}}"
+                                               ToolTip="PC 側でタグ・歌詞・ジャケットを更新した曲をプレイヤーへ上書き同期します"/>
                                     <ui:Button Content="プレイリスト (.m3u8) 変換転送" Icon="{ui:SymbolIcon MusicNote224}" Padding="10,4" Margin="0,0,0,2"
                                                Command="{Binding TransferPlaylistCommand}"
                                                ToolTip="PC の .m3u / .m3u8 を DAP 向けの相対パス・UTF-8 に変換して転送先ストレージへ保存します"/>
@@ -1625,6 +1885,9 @@
                         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,6">
                             <DockPanel LastChildFill="True">
                                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                    <ui:Button Content="ライブラリへ戻る" Icon="{ui:SymbolIcon ArrowLeft24}" Padding="10,4" Margin="0,0,8,0"
+                                               Command="{Binding BackToLibraryCommand}"
+                                               ToolTip="ライブラリ（アルバム一覧）へ戻ります"/>
                                     <ui:Button Content="ライブラリを再読込・再診断" Icon="{ui:SymbolIcon ArrowSync24}" Padding="10,4" Margin="0,0,8,0"
                                                Command="{Binding ReloadCommand}"/>
                                     <ui:Button Content="直前のタグ変更を元に戻す (Undo)" Icon="{ui:SymbolIcon ArrowUndo24}" Padding="10,4" Margin="0,0,8,0"
@@ -1637,7 +1900,7 @@
                             </DockPanel>
                         </Border>
 
-                        <TabControl Padding="6">
+                        <TabControl Padding="6" SelectedIndex="{Binding SelectedSubTabIndex}">
                             <!-- 1) タグテーブル編集 & クレジット取得 (Mp3tag 風) -->
                             <TabItem Header="タグ一覧・編集 &amp; クレジット取得 (テーブル比較)">
                                 <DockPanel IsEnabled="{Binding IsIdle}">
@@ -1647,7 +1910,7 @@
                                                 <TextBlock Text="対象アルバム:" Style="{StaticResource FieldLabel}" FontWeight="SemiBold"/>
                                                 <ComboBox Width="330" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}" Margin="0,0,10,2"
                                                           IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="DisplayName"
-                                                          ToolTip="アルバムを選ぶと下のテーブルに全曲の既存タグが一覧表示されます。ライブラリのアルバムを右クリック →「タグ整備で開く」でも開けます"/>
+                                                          ToolTip="アルバムを選ぶと下のテーブルに全曲の既存タグが一覧表示されます。ライブラリのアルバムを右クリック →「タグ整備・歌詞で開く」でも開けます"/>
                                                 <TextBlock Text="検索アルバム名:" Style="{StaticResource FieldLabel}"/>
                                                 <TextBox Width="190" Text="{Binding SearchAlbum, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
                                                 <TextBlock Text="アーティスト:" Style="{StaticResource FieldLabel}"/>
@@ -1660,9 +1923,12 @@
                                                 <ui:Button Content="MusicBrainz 検索（日本語優先）" Appearance="Primary" Icon="{ui:SymbolIcon Search24}"
                                                            Padding="10,4" Margin="0,0,6,2" Command="{Binding SearchMusicBrainzCommand}"
                                                            ToolTip="MusicBrainz から作曲・編曲・作詞・指揮・品番・レーベルを日本語優先で一括取得し、既存タグと同じテーブルに色分け表示します"/>
-                                                <ui:Button Content="VocaDB 検索" Icon="{ui:SymbolIcon Globe24}" Padding="10,4" Margin="0,0,10,2"
+                                                <ui:Button Content="VocaDB 検索" Icon="{ui:SymbolIcon Globe24}" Padding="10,4" Margin="0,0,6,2"
                                                            Command="{Binding SearchVocaDbCommand}"
                                                            ToolTip="ボカロP・音ゲー・同人・アニソン向け公式 API からクレジットを検索します"/>
+                                                <ui:Button Content="{Binding SelectedAlbumLyricsButtonText}" Icon="{ui:SymbolIcon CloudArrowDown24}" Padding="10,4" Margin="0,0,10,2"
+                                                           Command="{Binding DownloadSelectedAlbumLyricsCommand}"
+                                                           ToolTip="対象アルバムの未取得ボーカル曲の歌詞を LRCLIB から直接ダウンロードします"/>
                                                 <TextBlock Text="取得候補:" Style="{StaticResource FieldLabel}"/>
                                                 <ComboBox Width="380" ItemsSource="{Binding ReleaseCandidates}" SelectedItem="{Binding SelectedCandidate}"
                                                           DisplayMemberPath="DisplaySummary" Margin="0,0,6,2"/>
@@ -2103,7 +2369,7 @@
                                             <CheckBox Content="音声ファイルへの埋め込みも行う" IsChecked="{Binding EmbedDownloadedLyrics}"/>
                                             <Button Content="表示中を全選択" Style="{StaticResource SmallButton}" Command="{Binding SelectAllLyricsCommand}"/>
                                             <Button Content="解除" Style="{StaticResource SmallButton}" Command="{Binding ClearLyricsCommand}"/>
-                                            <ui:Button Content="チェックした曲の歌詞をダウンロード" Appearance="Primary" Icon="{ui:SymbolIcon CloudArrowDown24}"
+                                            <ui:Button Content="{Binding DownloadLyricsButtonText}" Appearance="Primary" Icon="{ui:SymbolIcon CloudArrowDown24}"
                                                        Padding="12,4" Margin="8,0,0,2" Command="{Binding DownloadLyricsCommand}"
                                                        ToolTip="LRCLIB から同期歌詞(.lrc)またはテキスト歌詞(.txt)を取得し、曲の隣に上書き禁止で保存します"/>
                                         </WrapPanel>
@@ -2519,7 +2785,110 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <!-- 6. ヘルプ -->
+                <!-- 6. 設定（確認・警告ダイアログの個別設定と表示・設定ファイル） -->
+                <TabItem x:Name="SettingsTab">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Settings24" Margin="0,0,6,0"/>
+                            <TextBlock Text="設定"/>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding Settings}">
+                        <StackPanel Margin="8" MaxWidth="920" HorizontalAlignment="Left">
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="確認・警告ダイアログと通知の設定" Margin="0,0,0,4" FontSize="15"/>
+                            <TextBlock Text="各操作の確認ダイアログや完了通知を個別にオン／オフできます。変更は自動的に保存されます。"
+                                       Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+
+                            <!-- プリセットとサマリー -->
+                            <Border BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="8"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" Padding="12,10" Margin="0,0,0,12">
+                                <DockPanel LastChildFill="False">
+                                    <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding WarningSummaryText}" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                        <ui:Button Content="すべてオン" Icon="{ui:SymbolIcon Checkmark24}" Padding="10,4" Margin="0,0,6,0"
+                                                   Command="{Binding EnableAllWarningsCommand}"
+                                                   ToolTip="すべての確認ダイアログと完了通知を有効にします"/>
+                                        <ui:Button Content="確認を最小限にする" Appearance="Primary" Padding="10,4" Margin="0,0,6,0"
+                                                   Command="{Binding MinimizeWarningsCommand}"
+                                                   ToolTip="転送・タグ書き込み等の通常確認をオフにし、移動・削除・未保存破棄・処理中終了などの事故防止確認だけを残します"/>
+                                        <Button Content="既定値に戻す" Style="{StaticResource SmallButton}" Margin="0"
+                                                Command="{Binding ResetWarningsCommand}"/>
+                                    </WrapPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- プレイヤー転送・同期 -->
+                            <Border Style="{StaticResource ChartCard}" Margin="0,0,0,10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="オーディオプレイヤー転送・同期" Margin="0,0,0,6"/>
+                                    <CheckBox Content="プレイヤーへの転送前に確認する（転送先・曲数・容量）"
+                                              IsChecked="{Binding ConfirmBeforePlayerTransfer}" Margin="0,2"/>
+                                    <CheckBox Content="タグ更新のプレイヤー上書き同期前に確認する"
+                                              IsChecked="{Binding ConfirmBeforePlayerTagSync}" Margin="0,2"/>
+                                    <CheckBox Content="プレイヤーから PC へのコピー／ストレージ間コピー前に確認する"
+                                              IsChecked="{Binding ConfirmBeforePlayerPull}" Margin="0,2"/>
+                                    <CheckBox Content="プレイヤー転送・同期完了時に結果ダイアログを表示する（オフ時はステータスバーのみ）"
+                                              IsChecked="{Binding NotifyOnPlayerTransferComplete}" Margin="0,2"/>
+                                    <CheckBox Content="オーディオプレイヤー接続時に上部の検出バナーを表示する"
+                                              IsChecked="{Binding ShowPlayerConnectedBanner}" Margin="0,2"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- タグ編集・歌詞・健康診断 -->
+                            <Border Style="{StaticResource ChartCard}" Margin="0,0,0,10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="タグ整備・歌詞・健康診断" Margin="0,0,0,6"/>
+                                    <CheckBox Content="タグの一括書き込み前に確認する（クレジット適用・表記統一・AlbumArtist 修正など）"
+                                              IsChecked="{Binding ConfirmBeforeTagWrite}" Margin="0,2"/>
+                                    <CheckBox Content="複数曲の歌詞まとめダウンロード前に確認する"
+                                              IsChecked="{Binding ConfirmBeforeLyricsDownload}" Margin="0,2"/>
+                                    <CheckBox Content="健康診断での修復・作品シリーズ設定・ReplayGain 書き込み前に確認する"
+                                              IsChecked="{Binding ConfirmBeforeHealthWrite}" Margin="0,2"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 安全・事故防止 -->
+                            <Border Style="{StaticResource ChartCard}" Margin="0,0,0,10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="安全・事故防止（削除・移動・未保存破棄）" Margin="0,0,0,6"/>
+                                    <CheckBox Content="MOVE（元ファイルの移動）・ごみ箱や退避フォルダへの移動の前に確認する"
+                                              IsChecked="{Binding ConfirmBeforeDestructiveOperation}" Margin="0,2"/>
+                                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="22,0,0,4"
+                                               Text="次の操作は元に戻せない・検証を省くため、この設定に関係なく必ず確認します：高速直接移動、プレイヤーからの移動（プレイヤー側の削除）、MTP 接続のプレイヤーでのタグ更新同期、履歴の削除。"/>
+                                    <CheckBox Content="未保存のタグ編集がある状態で終了・切替するときに確認する"
+                                              IsChecked="{Binding ConfirmOnUnsavedTagDiscard}" Margin="0,2"/>
+                                    <CheckBox Content="スキャン・転送・整理などの処理中にアプリを閉じようとしたときに確認する"
+                                              IsChecked="{Binding ConfirmOnExitWhileRunning}" Margin="0,2"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 外観・設定ファイル -->
+                            <Border Style="{StaticResource ChartCard}" Margin="0,0,0,10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="外観・設定ファイル" Margin="0,0,0,6"/>
+                                    <CheckBox Content="ダークテーマを使用する"
+                                              IsChecked="{Binding DataContext.IsDarkTheme, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,2,0,8"/>
+                                    <TextBlock Text="設定ファイルの保存先:" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                            <ui:Button Content="設定ファイルを開く" Icon="{ui:SymbolIcon FolderOpen24}" Padding="10,4" Margin="0,0,6,0"
+                                                       Command="{Binding DataContext.OpenPreferencesFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                            <Button Content="データフォルダを開く" Style="{StaticResource SmallButton}" Margin="0"
+                                                    Command="{Binding DataContext.OpenDataFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                        <TextBox Text="{Binding PreferencesPath, Mode=OneWay}" IsReadOnly="True"
+                                                 FontFamily="Consolas, Yu Gothic UI" Background="{DynamicResource PanelBrush}" VerticalContentAlignment="Center"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- 7. ヘルプ -->
                 <TabItem x:Name="HelpTab">
                     <TabItem.Header>
                         <StackPanel Orientation="Horizontal">
@@ -2532,9 +2901,10 @@
                             <TextBlock Style="{StaticResource SectionHeader}" Text="ライブラリを中心とした使い方" Margin="0,0,0,6" FontSize="15"/>
                             <TextBlock TextWrapping="Wrap" LineHeight="22">
                                 1. <Bold>ライブラリ</Bold>タブの「フォルダを読み込む」から音楽フォルダを選ぶと、ファイルは一切変更せずにジャケット一覧へ取り込めます。<LineBreak/>
-                                2. アルバムジャケットを<Bold>右クリック →「プレイヤーへ転送」</Bold>から、送信先ストレージ・空き容量自動振り分け・歌詞/ジャケ同梱・Off Vocal / TV Size 除外・DAP ジャケ最適化を選んで直接転送できます。<LineBreak/>
-                                3. アルバムをダブルクリック（または Enter）すると収録曲一覧へ入り、右ペインで音質詳細・歌詞閲覧・タグ編集・クレジット取得（「タグ整備で開く」）が行えます。<LineBreak/>
-                                4. フォルダ構成を綺麗に並べ直したいときは<Bold>「整理・取り込み」</Bold>タブで DRY_RUN 確認 → COPY / MOVE を実行できます（重複チェック・Undo 対応）。
+                                2. アルバム一覧の各カード右下アイコンや<Bold>右クリック →「歌詞をダウンロード (LRCLIB)」</Bold>、または右ペインの「歌詞」タブ・下部ボタンから、直接同期歌詞 (.lrc) やテキスト歌詞を取得できます。「歌詞なしのみ」絞り込み＋「表示中の歌詞をDL」でまとめて取得も可能です。<LineBreak/>
+                                3. <Bold>Ctrl / Shift クリック</Bold>やカード左下のチェックボックス、<Bold>Ctrl+A</Bold> で複数のアルバムをまとめて選択し、プレイヤーへの一括転送・歌詞まとめダウンロード・タグ一括編集が行えます。<LineBreak/>
+                                4. アルバムをダブルクリック（または Enter）すると 1 曲目を既定アプリで再生します。右ペインでは収録曲一覧（LRC / 歌詞・DAP 転送バッジ付き）から単曲／チェック曲／アルバム全体に対して再生・歌詞DL・タグ編集・DAP 転送が行えます。<LineBreak/>
+                                5. フォルダ構成を綺麗に並べ直したいときは<Bold>「整理・取り込み」</Bold>タブで DRY_RUN 確認 → COPY / MOVE を実行できます（重複チェック・Undo 対応）。
                             </TextBlock>
 
                             <TextBlock Style="{StaticResource SectionHeader}" Text="主要機能"/>
@@ -2582,10 +2952,11 @@
                             <TextBlock Style="{StaticResource SectionHeader}" Text="キーボードショートカット（表示中のタブに合わせて動作）"/>
                             <TextBlock TextWrapping="Wrap" LineHeight="22">
                                 ・<Bold>F5</Bold>：ライブラリ / タグ整備 / 健康診断の再読込、整理タブでは整理を実行、プレイヤータブではスキャン実行<LineBreak/>
-                                ・<Bold>Esc</Bold>：現在実行中の処理（整理・転送・タグ書き込み・解析）を停止<LineBreak/>
+                                ・<Bold>Esc</Bold>：実行中の処理を停止、待機中はライブラリの選択を解除<LineBreak/>
+                                ・<Bold>Ctrl+A</Bold>：ライブラリで表示中のアルバム・曲をすべて選択<LineBreak/>
                                 ・<Bold>Ctrl+S</Bold>：ライブラリでは編集中タグを保存、整理タブではログを保存<LineBreak/>
                                 ・<Bold>Ctrl+E</Bold>：ライブラリまたはファイル一覧を CSV で保存<LineBreak/>
-                                ・<Bold>矢印キー / Enter / Backspace</Bold>：ライブラリ内での選択移動・アルバム展開・戻る
+                                ・<Bold>矢印キー / Shift+矢印キー / Enter</Bold>：ライブラリ内での選択移動・範囲選択・再生
                             </TextBlock>
 
                             <TextBlock Style="{StaticResource SectionHeader}" Text="設定・データの保存場所"/>

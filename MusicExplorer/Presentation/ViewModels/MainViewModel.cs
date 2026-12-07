@@ -110,9 +110,11 @@ public sealed class MainViewModel : ViewModelBase
     private string _playerBannerText = string.Empty;
 
     public event EventHandler? LogAppended;
+    public event EventHandler? OpenLibraryTabRequested;
     public event EventHandler? OpenOrganizeTabRequested;
     public event EventHandler? OpenPlayerTabRequested;
     public event EventHandler? OpenTagManagerTabRequested;
+    public event EventHandler? OpenSettingsTabRequested;
     public event EventHandler<bool>? ThemeChanged;
 
     public MainViewModel(
@@ -146,6 +148,7 @@ public sealed class MainViewModel : ViewModelBase
         Statistics = new StatisticsViewModel();
         Library = new LibraryViewModel(libraryService, preferences);
         Preferences = preferences;
+        Settings = new SettingsViewModel(Preferences);
         ApplyPreferences(Preferences);
 
         Player = new PlayerViewModel(
@@ -172,7 +175,9 @@ public sealed class MainViewModel : ViewModelBase
             reloadLibraryCallback: () => Library.ReloadAsync(),
             appendLogs: AppendLogsSafe,
             reportActivity: ReportExternalActivity,
-            canStartExclusive: CanStartExclusiveOperation);
+            canStartExclusive: CanStartExclusiveOperation,
+            preferences: Preferences,
+            openLibraryTabCallback: () => OpenLibraryTabRequested?.Invoke(this, EventArgs.Empty));
 
         Health = new LibraryHealthViewModel(
             libraryService,
@@ -189,39 +194,46 @@ public sealed class MainViewModel : ViewModelBase
             {
                 TagManager.MarkDirty();
                 TagManager.NotifyTagHistoryChanged();
-            });
+            },
+            preferences: Preferences);
 
         // ライブラリを中心とした動線ハブを接続
-        Library.EnableTagEditing(metadataEnrichmentService, () =>
+        Library.EnableTagEditing(metadataEnrichmentService, async editedPaths =>
         {
             TagManager.MarkDirty();
             Health.MarkDirty();
             TagManager.NotifyTagHistoryChanged();
-            return Task.CompletedTask;
+            await Player.RefreshComparisonAfterTagEditAsync(editedPaths);
         });
         Library.ConnectHub(
             player: Player,
+            tagManager: TagManager,
             importFolderCallback: ScanFolderToLibraryAsync,
             openOrganizeTabCallback: () => OpenOrganizeTabRequested?.Invoke(this, EventArgs.Empty),
             openPlayerTabCallback: () => OpenPlayerTabRequested?.Invoke(this, EventArgs.Empty),
+            openTagManagerTabCallback: () => OpenTagManagerTabRequested?.Invoke(this, EventArgs.Empty),
             undoTagEditCallback: () => TagManager.UndoLastTagBatchAsync(),
             canUndoTagEdit: () => !IsAnyTaskRunning && TagManager.CanUndoTagEdit,
             canStartExclusive: CanStartExclusiveOperation);
-        Library.OpenInTagManagerRequested += async (_, tracks) =>
+        Library.OpenInTagManagerRequested += async (_, req) =>
         {
             OpenTagManagerTabRequested?.Invoke(this, EventArgs.Empty);
-            await TagManager.FocusTracksAsync(tracks);
+            await TagManager.FocusTracksAsync(req.Tracks, req.Action);
         };
 
         Player.BusyChanged     += (_, _) => NotifyTaskStateChanged();
         TagManager.BusyChanged += (_, _) => NotifyTaskStateChanged();
         Health.BusyChanged     += (_, _) => NotifyTaskStateChanged();
         TagManager.TagHistoryChanged += (_, _) => Library.NotifyTagHistoryChanged();
+        TagManager.StatusReported    += (_, msg) => StatusMessage = msg;
+        TagManager.TracksTagsEdited  += async (_, paths) => await Player.RefreshComparisonAfterTagEditAsync(paths);
+        Health.TracksTagsEdited      += async (_, paths) => await Player.RefreshComparisonAfterTagEditAsync(paths);
 
         Player.ComparisonUpdated += (_, summary) => OnPlayerComparisonUpdated(summary);
         Player.DevicesChanged += (_, names) =>
         {
-            PlayerBannerText = $"オーディオプレイヤーを検出しました: {names}";
+            if (Preferences.ShowPlayerConnectedBanner)
+                PlayerBannerText = $"オーディオプレイヤーを検出しました: {names}";
         };
 
         LogView = CollectionViewSource.GetDefaultView(Logs);
@@ -234,6 +246,8 @@ public sealed class MainViewModel : ViewModelBase
         StopCommand                 = new RelayCommand(Stop, () => IsRunning);
         StopAnyCommand              = new RelayCommand(StopAll, () => IsAnyTaskRunning);
         ToggleThemeCommand          = new RelayCommand(ToggleTheme);
+        OpenSettingsTabCommand      = new RelayCommand(() => OpenSettingsTabRequested?.Invoke(this, EventArgs.Empty));
+        OpenPreferencesFileCommand  = new RelayCommand(OpenPreferencesFile);
         UndoLastRunCommand          = new AsyncRelayCommand(UndoLastRunAsync, CanUndoLastRun);
         UndoRunCommand              = new AsyncRelayCommand(UndoSpecificRunAsync, p => !IsAnyTaskRunning && p is RunHistoryItem { CanUndo: true });
         BrowseInputCommand          = new RelayCommand(() => { if (Dialogs.PickFolder("整理する音楽フォルダを選択", InputDirectory) is { } d) InputDirectory = d; });
@@ -269,6 +283,7 @@ public sealed class MainViewModel : ViewModelBase
     }
 
     public UserPreferences Preferences { get; }
+    public SettingsViewModel Settings { get; }
     public StatisticsViewModel Statistics { get; }
     public LibraryViewModel Library { get; }
     public PlayerViewModel Player { get; }
@@ -323,6 +338,8 @@ public sealed class MainViewModel : ViewModelBase
     public ICommand StopCommand { get; }
     public ICommand StopAnyCommand { get; }
     public ICommand ToggleThemeCommand { get; }
+    public ICommand OpenSettingsTabCommand { get; }
+    public ICommand OpenPreferencesFileCommand { get; }
     public ICommand UndoLastRunCommand { get; }
     public ICommand UndoRunCommand { get; }
     public ICommand BrowseInputCommand { get; }
@@ -351,10 +368,15 @@ public sealed class MainViewModel : ViewModelBase
     public bool IsDarkTheme
     {
         get => _isDarkTheme;
-        private set
+        set
         {
             if (SetField(ref _isDarkTheme, value))
+            {
                 OnPropertyChanged(nameof(ThemeButtonText));
+                Preferences.DarkTheme = value;
+                Preferences.Save();
+                ThemeChanged?.Invoke(this, value);
+            }
         }
     }
     public string ThemeButtonText => IsDarkTheme ? "ライト表示" : "ダーク表示";
@@ -672,13 +694,7 @@ public sealed class MainViewModel : ViewModelBase
         Health.Stop();
     }
 
-    private void ToggleTheme()
-    {
-        IsDarkTheme = !IsDarkTheme;
-        Preferences.DarkTheme = IsDarkTheme;
-        Preferences.Save();
-        ThemeChanged?.Invoke(this, IsDarkTheme);
-    }
+    private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
 
     /// <summary>ライブラリタブからフォルダを選んで直接スキャン（DRY_RUN）し、ライブラリへ登録して表示する</summary>
     public async Task ScanFolderToLibraryAsync()
@@ -716,7 +732,8 @@ public sealed class MainViewModel : ViewModelBase
             && !Dialogs.Confirm(string.Join("\n", validation.Warnings) + "\n\nこのまま続行しますか？", "注意", warning: true))
             return;
 
-        if (settings.Mode == OperationMode.Move)
+        // 高速直接移動は検証・ディスク同期を省くため、設定に関係なく必ず警告する
+        if (settings.Mode == OperationMode.Move && (Preferences.ConfirmBeforeDestructiveOperation || settings.FastDirectMove))
         {
             var fastNote = settings.FastDirectMove
                 ? "\n※「高速直接移動（検証・ディスク同期省略・自己責任）」が有効です。"
@@ -1012,6 +1029,19 @@ public sealed class MainViewModel : ViewModelBase
         }
     }
 
+    private void OpenPreferencesFile()
+    {
+        try
+        {
+            SavePreferences();
+            Shell.OpenInNotepad(UserPreferences.DefaultPath);
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"設定ファイルを開けませんでした:\n{ex.Message}");
+        }
+    }
+
     private void OpenLicenseFile(object? param)
     {
         if (param is not string name) return;
@@ -1060,6 +1090,7 @@ public sealed class MainViewModel : ViewModelBase
 
     private void ClearHistory()
     {
+        // 「元に戻す」に必要なジャーナルを消す操作なので、設定に関係なく必ず確認する
         if (!Dialogs.Confirm("これまでの実行履歴と操作ジャーナルをすべて削除しますか？\n（削除すると過去の実行を「元に戻す」ことはできなくなります）", "履歴の削除", warning: true))
             return;
         _history.ClearHistory();
@@ -1121,7 +1152,8 @@ public sealed class MainViewModel : ViewModelBase
     private void RecycleDuplicate(object? param)
     {
         if (param is not DuplicateFileViewModel file || !file.CanRecycle) return;
-        if (!Dialogs.Confirm($"次の重複ファイルを Windows のごみ箱へ送りますか？\n\n{file.Path}", "ごみ箱へ移動"))
+        if (Preferences.ConfirmBeforeDestructiveOperation
+            && !Dialogs.Confirm($"次の重複ファイルを Windows のごみ箱へ送りますか？\n\n{file.Path}", "ごみ箱へ移動"))
             return;
         try
         {
@@ -1138,7 +1170,8 @@ public sealed class MainViewModel : ViewModelBase
     {
         var targets = DuplicateGroups.SelectMany(g => g.Files).Where(f => f.CanRecycle).ToList();
         if (targets.Count == 0) return;
-        if (!Dialogs.Confirm($"余分な重複ファイル {targets.Count:N0} 件をすべて Windows のごみ箱へ送りますか？\n（ごみ箱から元に戻せます）", "重複をごみ箱へ", warning: true))
+        if (Preferences.ConfirmBeforeDestructiveOperation
+            && !Dialogs.Confirm($"余分な重複ファイル {targets.Count:N0} 件をすべて Windows のごみ箱へ送りますか？\n（ごみ箱から元に戻せます）", "重複をごみ箱へ", warning: true))
             return;
 
         int ok = 0, ng = 0;

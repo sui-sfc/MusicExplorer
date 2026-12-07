@@ -282,6 +282,13 @@ public sealed class MetadataEnrichmentService
                     continue;
                 }
 
+                if (t.IsOffVocal)
+                {
+                    skipped++;
+                    results.Add(new LyricsDownloadItemResult(t.CurrentPath, t.Title, false, true, false, null, "インスト / Off Vocal（スキップ）"));
+                    continue;
+                }
+
                 try
                 {
                     var m = t.Asset.Metadata;

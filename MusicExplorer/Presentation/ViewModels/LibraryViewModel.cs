@@ -49,6 +49,7 @@ public sealed class LibraryItemViewModel : ViewModelBase
     public Domain.Entities.DevicePresence DevicePresence => _devicePresence;
     public DeviceSyncStatus DeviceSyncStatus => _devicePresence.SyncStatus;
     public bool IsTransferredOnDevice => _devicePresence.IsTransferred;
+    public bool IsNeedsUpdateOnDevice => _devicePresence.NeedsUpdate;
     public bool IsPartiallyTransferredOnDevice => _devicePresence.IsPartiallyTransferred;
     public bool IsDuplicatedOnDevice => _devicePresence.IsDuplicatedAcrossStorages;
     public string DeviceBadgeText => _devicePresence.BadgeText;
@@ -74,6 +75,16 @@ public sealed class LibraryItemViewModel : ViewModelBase
         }
     }
 
+    public int LyricsCount => Album != null ? Album.LyricsTrackCount : (Track.HasAnyLyrics ? 1 : 0);
+    public int VocalTrackCount => Album != null ? Album.VocalTrackCount : (Track.Exists && !Track.IsOffVocal ? 1 : 0);
+    public int MissingLyricsCount => Album != null ? Album.MissingLyricsTrackCount : (Track.Exists && !Track.HasAnyLyrics && !Track.IsOffVocal ? 1 : 0);
+    public bool HasMissingLyricsForDownload => MissingLyricsCount > 0;
+    public bool HasAllVocalLyrics => Album != null ? Album.HasAllVocalLyrics : (Track.Exists && !Track.IsOffVocal && Track.HasAnyLyrics);
+
+    public string LyricsDownloadTooltip => Album != null
+        ? $"このアルバムの未取得 {MissingLyricsCount:N0} 曲の歌詞を LRCLIB から直接ダウンロード"
+        : "この曲の歌詞を LRCLIB から直接ダウンロード";
+
     public string Caption => Album != null
         ? Album.AlbumArtist + (Album.Year is > 0 ? $" · {Album.Year}" : "")
         : $"{Track.AlbumArtist} — {Track.Album}";
@@ -83,9 +94,17 @@ public sealed class LibraryItemViewModel : ViewModelBase
         get
         {
             if (Album != null)
-                return $"{Album.Tracks.Count:N0} 曲 · {AudioFormats.FormatTotalDuration(Album.TotalSeconds)}";
+            {
+                var baseText = $"{Album.Tracks.Count:N0} 曲 · {AudioFormats.FormatTotalDuration(Album.TotalSeconds)}";
+                if (Album.LyricsTrackCount > 0)
+                    return $"{baseText} · 歌詞 {Album.LyricsTrackCount:N0}/{Album.Tracks.Count:N0}";
+                if (Album.MissingLyricsTrackCount > 0)
+                    return $"{baseText} · 歌詞なし";
+                return baseText;
+            }
             var badges = new List<string> { Track.Spec };
-            if (Track.HasAnyLyrics) badges.Add("歌詞");
+            if (Track.HasSyncedLyrics) badges.Add("LRC");
+            else if (Track.HasAnyLyrics) badges.Add("歌詞");
             if (Track.HasCueSheet) badges.Add("CUE");
             return string.Join(" · ", badges);
         }
@@ -94,10 +113,11 @@ public sealed class LibraryItemViewModel : ViewModelBase
     public string Stars => Album == null && Track.Rating > 0 ? new string('★', Track.Rating) : string.Empty;
 
     public string Tooltip => Album != null
-        ? $"{Album.Album}\n{Album.AlbumArtist}\n{Album.Tracks.Count:N0} 曲（ダブルクリック / Enter で曲一覧・右クリックでプレイヤー転送）"
+        ? $"{Album.Album}\n{Album.AlbumArtist}\n{Album.Tracks.Count:N0} 曲 · 歌詞 {Album.LyricsTrackCount:N0}/{Album.Tracks.Count:N0}（ダブルクリックで再生・Ctrl/Shift クリックで複数選択・右クリックで操作）"
         + (IsTransferredOnDevice ? $"\nプレイヤー: {_devicePresence.DetailText}" : "")
         + $"\n{Album.Folder}"
         : $"{Track.Title}\n{Track.AlbumArtist} / {Track.Album}\n{Track.Format} {Track.Spec}"
+        + (Track.HasSyncedLyrics ? " · 同期歌詞" : Track.HasAnyLyrics ? " · 歌詞あり" : " · 歌詞なし")
         + (IsTransferredOnDevice ? $"\nプレイヤー: {_devicePresence.DetailText}" : "")
         + $"\n{Track.CurrentPath}";
 
@@ -199,17 +219,22 @@ public sealed class AlbumTrackRowViewModel : ViewModelBase
     public string Artist => Track.Artist;
     public bool Exists => Track.Exists;
     public bool HasLyrics => Track.HasAnyLyrics;
+    public bool HasSyncedLyrics => Track.HasSyncedLyrics;
+    public bool IsMissingVocalLyrics => Track.Exists && !Track.HasAnyLyrics && !Track.IsOffVocal;
+    public string LyricsBadgeText => Track.HasSyncedLyrics ? "LRC" : Track.HasAnyLyrics ? "歌詞" : string.Empty;
     public string DurationText => (Track.Asset.Metadata?.DurationSeconds ?? 0) > 0
         ? AudioFormats.FormatDuration(Track.Asset.Metadata!.DurationSeconds)
         : "";
     public string SpecText => $"{Track.Format} · {Track.Spec}";
     public DeviceSyncStatus DeviceSyncStatus => DevicePresence.SyncStatus;
     public bool IsTransferredOnDevice => DevicePresence.IsTransferred;
+    public bool IsNeedsUpdateOnDevice => DevicePresence.NeedsUpdate;
     public bool IsDuplicatedOnDevice => DevicePresence.IsDuplicatedAcrossStorages;
     public string DeviceBadgeText => DevicePresence.BadgeText;
 
     public string Tooltip =>
         $"{TrackNo}  {Track.Title}\n{Track.Artist} / {Track.Album}\n{Track.Format} {Track.Spec}"
+        + (Track.HasSyncedLyrics ? " · 同期歌詞" : Track.HasAnyLyrics ? " · 歌詞あり" : Track.IsOffVocal ? " · Off Vocal / Inst" : " · 歌詞なし")
         + (IsTransferredOnDevice ? $"\nプレイヤー: {DevicePresence.DetailText}" : "")
         + $"\n{Track.CurrentPath}";
 
@@ -232,11 +257,13 @@ public sealed class LibraryViewModel : ViewModelBase
     private readonly LibraryService _service;
     private readonly Infrastructure.UserPreferences? _prefs;
     private MetadataEnrichmentService? _enrichment;
-    private Func<Task>? _afterTagsSaved;
+    private Func<IReadOnlyList<string>, Task>? _afterTagsSaved;
     private PlayerViewModel? _player;
+    private TagManagerViewModel? _tagManager;
     private Func<Task>? _importFolderCallback;
     private Action? _openOrganizeTabCallback;
     private Action? _openPlayerTabCallback;
+    private Action? _openTagManagerTabCallback;
     private Func<Task>? _undoTagEditCallback;
     private Func<bool>? _canUndoTagEdit;
     private Func<bool>? _canStartExclusive;
@@ -245,8 +272,6 @@ public sealed class LibraryViewModel : ViewModelBase
     private List<LibraryItemViewModel> _filtered = [];
     private List<LibraryItemViewModel> _filteredTracks = [];
     private bool _albumView;
-    private string? _openedAlbumKey;
-    private string _openedAlbumTitle = "";
     private int _detailTabIndex;
     private bool _isSavingTags;
     private IReadOnlyList<LibraryTrack> _editTargets = [];
@@ -269,6 +294,7 @@ public sealed class LibraryViewModel : ViewModelBase
     private string _yearToText = string.Empty;
     private string _search = string.Empty;
     private bool _onlyWithLyrics;
+    private bool _onlyWithoutLyrics;
     private bool _onlyWithoutArtwork;
     private bool _hideOffVocal;
     private bool _includeDuplicates;
@@ -277,6 +303,7 @@ public sealed class LibraryViewModel : ViewModelBase
     private Domain.Entities.PlayerComparisonSummary? _deviceSummary;
 
     private LibraryItemViewModel? _selected;
+    private LibraryItemViewModel? _selectionAnchor;
     private AlbumTrackRowViewModel? _activeAlbumTrack;
     private ImageSource? _preview;
     private IReadOnlyList<KeyValuePair<string, string>> _selectedDetails = [];
@@ -291,59 +318,104 @@ public sealed class LibraryViewModel : ViewModelBase
         _prefs = preferences;
         _albumView = preferences?.LibraryAlbumView ?? true;
 
-        BackToAlbumsCommand   = new RelayCommand(BackToAlbums, () => _openedAlbumKey != null);
-        EditTagsCommand       = new RelayCommand(p => { if (p is LibraryItemViewModel i) Selected = i; DetailTabIndex = 2; }, p => (p as LibraryItemViewModel ?? Selected) != null && CanEditTags);
+        EditTagsCommand = new RelayCommand(p =>
+        {
+            if (p is LibraryItemViewModel i && !i.IsSelected) SelectSingleInternal(i, promptUnsaved: true);
+            DetailTabIndex = 2;
+        }, p => GetContextTracks(p).Count > 0 && CanEditTags);
         SaveTagsCommand       = new AsyncRelayCommand(SaveTagsAsync, () => CanEditTags && !_isSavingTags && EditFields.Any(f => f.IsChanged));
         RevertTagEditsCommand = new RelayCommand(() => { foreach (var f in EditFields) f.Revert(); }, () => EditFields.Any(f => f.IsChanged));
-        OpenInTagManagerCommand = new RelayCommand(p =>
-        {
-            var item = p as LibraryItemViewModel ?? Selected;
-            if (item != null) OpenInTagManagerRequested?.Invoke(this, item.Tracks);
-        }, p => (p as LibraryItemViewModel ?? Selected) != null);
+        OpenInTagManagerCommand = new RelayCommand(
+            p => RequestOpenInTagManager(GetContextTracks(p), TagManagerOpenAction.TagTable),
+            p => GetContextTracks(p).Count > 0);
+        SearchMusicBrainzInTagManagerCommand = new RelayCommand(
+            p => RequestOpenInTagManager(GetContextTracks(p), TagManagerOpenAction.SearchMusicBrainz),
+            p => GetContextTracks(p).Count > 0 && _tagManager is { IsBusy: false });
+        SearchVocaDbInTagManagerCommand = new RelayCommand(
+            p => RequestOpenInTagManager(GetContextTracks(p), TagManagerOpenAction.SearchVocaDb),
+            p => GetContextTracks(p).Count > 0 && _tagManager is { IsBusy: false });
+        OpenInLyricsDownloaderCommand = new RelayCommand(
+            p => RequestOpenInTagManager(GetContextTracks(p), TagManagerOpenAction.Lyrics),
+            p => GetContextTracks(p).Count > 0);
 
-        ImportFolderCommand    = new AsyncRelayCommand(() => _importFolderCallback?.Invoke() ?? Task.CompletedTask, () => _importFolderCallback != null);
-        OpenOrganizeTabCommand = new RelayCommand(() => _openOrganizeTabCallback?.Invoke(), () => _openOrganizeTabCallback != null);
-        OpenPlayerTabCommand   = new RelayCommand(() => _openPlayerTabCallback?.Invoke(), () => _openPlayerTabCallback != null);
-        RefreshPlayersCommand  = new AsyncRelayCommand(() => _player?.RefreshDevicesAsync(notify: false, autoScanIfConnected: true) ?? Task.CompletedTask, () => _player is { IsBusy: false });
-        ScanPlayersCommand     = new AsyncRelayCommand(ScanPlayersAsync, () => _player is { IsBusy: false });
-        UndoTagEditCommand     = new AsyncRelayCommand(() => _undoTagEditCallback?.Invoke() ?? Task.CompletedTask, () => !_isSavingTags && CanUndoTagEdit);
+        ImportFolderCommand       = new AsyncRelayCommand(() => _importFolderCallback?.Invoke() ?? Task.CompletedTask, () => _importFolderCallback != null);
+        OpenOrganizeTabCommand    = new RelayCommand(() => _openOrganizeTabCallback?.Invoke(), () => _openOrganizeTabCallback != null);
+        OpenPlayerTabCommand      = new RelayCommand(() => _openPlayerTabCallback?.Invoke(), () => _openPlayerTabCallback != null);
+        OpenTagManagerTabCommand  = new RelayCommand(OpenTagManagerFromHub, () => _openTagManagerTabCallback != null || OpenInTagManagerRequested != null);
+        RefreshPlayersCommand     = new AsyncRelayCommand(() => _player?.RefreshDevicesAsync(notify: false, autoScanIfConnected: true) ?? Task.CompletedTask, () => _player is { IsBusy: false });
+        ScanPlayersCommand        = new AsyncRelayCommand(ScanPlayersAsync, () => _player is { IsBusy: false });
+        UndoTagEditCommand        = new AsyncRelayCommand(() => _undoTagEditCallback?.Invoke() ?? Task.CompletedTask, () => !_isSavingTags && CanUndoTagEdit);
 
-        // 左ペインのアルバムカード右クリック用（アルバム丸ごと／カード単位で転送）
+        // 複数アルバム選択コマンド
+        ToggleItemSelectionCommand = new RelayCommand(p => { if (p is LibraryItemViewModel item) ToggleItemSelection(item); });
+        RemoveFromSelectionCommand = new RelayCommand(p => { if (p is LibraryItemViewModel item) RemoveFromSelection(item); });
+        SelectAllItemsCommand      = new RelayCommand(SelectAllItems, () => _filtered.Count > 0);
+        ClearSelectionCommand      = new RelayCommand(ClearSelection, () => HasSelection);
+
+        // アルバム一覧・曲カードから直接歌詞ダウンロード
+        DownloadSingleItemLyricsCommand = new AsyncRelayCommand(
+            p => DownloadSingleItemLyricsAsync(p),
+            p => ResolveItem(p) is { Exists: true } && _tagManager is { IsBusy: false });
+        DownloadItemLyricsCommand = new AsyncRelayCommand(
+            p => DownloadItemLyricsAsync(p),
+            p => GetContextTracks(p).Count > 0 && _tagManager is { IsBusy: false });
+        DownloadVisibleLyricsCommand = new AsyncRelayCommand(
+            DownloadVisibleLyricsAsync,
+            () => HasVisibleMissingLyrics && _tagManager is { IsBusy: false });
+
+        // 左ペインのアルバムカード右クリック用（複数選択中なら全選択アルバム／単一ならそのカード）
         TransferSelectedToStorageCommand = new AsyncRelayCommand(
             p => TransferSelectedToStorageAsync(p as DeviceStorageItemViewModel),
-            p => p is DeviceStorageItemViewModel && Selected is { Exists: true } && _player is { IsBusy: false });
+            p => p is DeviceStorageItemViewModel && GetSelectedItemsTracks().Count > 0 && _player is { CanEnqueueTransfer: true });
         AutoSplitTransferSelectedCommand = new AsyncRelayCommand(
             AutoSplitTransferSelectedAsync,
-            () => Selected is { Exists: true } && _player is { IsBusy: false, HasMultipleStorages: true });
+            () => GetSelectedItemsTracks().Count > 0 && _player is { CanEnqueueTransfer: true, HasMultipleStorages: true });
         TransferSelectedToDefaultCommand = new AsyncRelayCommand(
             TransferSelectedToDefaultAsync,
-            () => Selected is { Exists: true } && _player is { IsBusy: false });
+            () => GetSelectedItemsTracks().Count > 0 && _player is { CanEnqueueTransfer: true });
+        SyncUpdatedSelectedToPlayerCommand = new AsyncRelayCommand(
+            SyncUpdatedSelectedToPlayerAsync,
+            () => HasSelectedNeedsUpdate && _player is { CanEnqueueTransfer: true });
 
-        // 右ペインの収録曲ワークスペース用（チェック曲 / 選択曲 / アルバム全体を対象に操作）
+        // 右ペインの収録曲ワークスペース用（チェック曲 / 選択曲 / アルバム全体 / 複数選択アルバムを対象に操作）
         ClearTrackFocusCommand = new RelayCommand(() => ActiveAlbumTrack = null, () => _activeAlbumTrack != null);
         PlayAlbumTrackCommand = new RelayCommand(PlayAlbumTrack, p => (p as AlbumTrackRowViewModel ?? _activeAlbumTrack) is { Exists: true });
         CheckAllAlbumTracksCommand = new RelayCommand(CheckAllAlbumTracks, () => AlbumTracks.Count > 0);
         UncheckAllAlbumTracksCommand = new RelayCommand(UncheckAllAlbumTracks, () => HasCheckedTracks);
         CheckUntransferredAlbumTracksCommand = new RelayCommand(CheckUntransferredAlbumTracks, () => HasUntransferredAlbumTracks);
+        CheckMissingLyricsAlbumTracksCommand = new RelayCommand(CheckMissingLyricsAlbumTracks, () => HasMissingLyricsAlbumTracks);
 
         TransferActionTargetToStorageCommand = new AsyncRelayCommand(
             p => TransferActionTargetToStorageAsync(p as DeviceStorageItemViewModel),
-            p => p is DeviceStorageItemViewModel && GetActiveActionTracks().Count > 0 && _player is { IsBusy: false });
+            p => p is DeviceStorageItemViewModel && GetActiveActionTracks().Count > 0 && _player is { CanEnqueueTransfer: true });
         AutoSplitTransferActionTargetCommand = new AsyncRelayCommand(
             AutoSplitTransferActionTargetAsync,
-            () => GetActiveActionTracks().Count > 0 && _player is { IsBusy: false, HasMultipleStorages: true });
+            () => GetActiveActionTracks().Count > 0 && _player is { CanEnqueueTransfer: true, HasMultipleStorages: true });
         TransferActionTargetToDefaultCommand = new AsyncRelayCommand(
             TransferActionTargetToDefaultAsync,
-            () => GetActiveActionTracks().Count > 0 && _player is { IsBusy: false });
+            () => GetActiveActionTracks().Count > 0 && _player is { CanEnqueueTransfer: true });
+        SyncUpdatedActionTargetToPlayerCommand = new AsyncRelayCommand(
+            SyncUpdatedActionTargetToPlayerAsync,
+            () => HasActionTargetNeedsUpdate && _player is { CanEnqueueTransfer: true });
 
+        DownloadActionTargetLyricsCommand = new AsyncRelayCommand(
+            DownloadActionTargetLyricsAsync,
+            () => GetActiveActionTracks().Count > 0 && _tagManager is { IsBusy: false });
         OpenActionTargetCommand = new RelayCommand(OpenActionTarget, () => _activeAlbumTrack is { Exists: true } || Selected is { Exists: true });
         ShowActionTargetInExplorerCommand = new RelayCommand(ShowActionTargetInExplorer, () => _activeAlbumTrack is { Exists: true } || Selected is { Exists: true });
         EditActionTargetTagsCommand = new RelayCommand(() => DetailTabIndex = 2, () => CanEditTags);
-        OpenActionTargetInTagManagerCommand = new RelayCommand(() =>
-        {
-            var tracks = GetActiveActionTracks();
-            if (tracks.Count > 0) OpenInTagManagerRequested?.Invoke(this, tracks);
-        }, () => GetActiveActionTracks().Count > 0);
+        OpenActionTargetInTagManagerCommand = new RelayCommand(
+            () => RequestOpenInTagManager(GetActiveActionTracks(), TagManagerOpenAction.TagTable),
+            () => GetActiveActionTracks().Count > 0);
+        SearchActionTargetMusicBrainzCommand = new RelayCommand(
+            () => RequestOpenInTagManager(GetActiveActionTracks(), TagManagerOpenAction.SearchMusicBrainz),
+            () => GetActiveActionTracks().Count > 0 && _tagManager is { IsBusy: false });
+        SearchActionTargetVocaDbCommand = new RelayCommand(
+            () => RequestOpenInTagManager(GetActiveActionTracks(), TagManagerOpenAction.SearchVocaDb),
+            () => GetActiveActionTracks().Count > 0 && _tagManager is { IsBusy: false });
+        OpenActionTargetInLyricsDownloaderCommand = new RelayCommand(
+            () => RequestOpenInTagManager(GetActiveActionTracks(), TagManagerOpenAction.Lyrics),
+            () => GetActiveActionTracks().Count > 0);
         CopyActionTargetPathCommand = new RelayCommand(CopyActionTargetPath, () => _activeAlbumTrack != null || Selected != null);
 
         ReloadCommand       = new AsyncRelayCommand(ReloadAsync);
@@ -358,6 +430,7 @@ public sealed class LibraryViewModel : ViewModelBase
     }
 
     public RangeObservableCollection<IReadOnlyList<LibraryItemViewModel>> Rows { get; } = [];
+    public ObservableCollection<LibraryItemViewModel> SelectedItems { get; } = [];
     public ObservableCollection<AlbumTrackRowViewModel> AlbumTracks { get; } = [];
     public ObservableCollection<FacetChoice<string?>> Artists { get; } = [];
     public ObservableCollection<FacetChoice<string?>> Albums { get; } = [];
@@ -371,6 +444,7 @@ public sealed class LibraryViewModel : ViewModelBase
     [
         "プレイヤー: すべて",
         "転送済み（どこかにあり）",
+        "タグ更新あり（要同期）",
         "未転送のみ",
         "複数ストレージ重複のみ",
     ];
@@ -391,62 +465,86 @@ public sealed class LibraryViewModel : ViewModelBase
     public ICommand ClearCacheCommand { get; }
     public ICommand ExportCsvCommand { get; }
     public ICommand SelectCommand { get; }
+    public ICommand ToggleItemSelectionCommand { get; }
+    public ICommand RemoveFromSelectionCommand { get; }
+    public ICommand SelectAllItemsCommand { get; }
+    public ICommand ClearSelectionCommand { get; }
     public ICommand OpenCommand { get; }
     public ICommand ShowInExplorerCommand { get; }
     public ICommand OpenLyricsCommand { get; }
     public ICommand CopyPathCommand { get; }
-    public ICommand BackToAlbumsCommand { get; }
     public ICommand EditTagsCommand { get; }
     public ICommand SaveTagsCommand { get; }
     public ICommand RevertTagEditsCommand { get; }
     public ICommand OpenInTagManagerCommand { get; }
+    public ICommand SearchMusicBrainzInTagManagerCommand { get; }
+    public ICommand SearchVocaDbInTagManagerCommand { get; }
+    public ICommand OpenInLyricsDownloaderCommand { get; }
     public ICommand ImportFolderCommand { get; }
     public ICommand OpenOrganizeTabCommand { get; }
     public ICommand OpenPlayerTabCommand { get; }
+    public ICommand OpenTagManagerTabCommand { get; }
     public ICommand RefreshPlayersCommand { get; }
     public ICommand ScanPlayersCommand { get; }
     public ICommand UndoTagEditCommand { get; }
+    public ICommand DownloadSingleItemLyricsCommand { get; }
+    public ICommand DownloadItemLyricsCommand { get; }
+    public ICommand DownloadVisibleLyricsCommand { get; }
     public ICommand TransferSelectedToStorageCommand { get; }
     public ICommand AutoSplitTransferSelectedCommand { get; }
     public ICommand TransferSelectedToDefaultCommand { get; }
+    public ICommand SyncUpdatedSelectedToPlayerCommand { get; }
     public ICommand ClearTrackFocusCommand { get; }
     public ICommand PlayAlbumTrackCommand { get; }
     public ICommand CheckAllAlbumTracksCommand { get; }
     public ICommand UncheckAllAlbumTracksCommand { get; }
     public ICommand CheckUntransferredAlbumTracksCommand { get; }
+    public ICommand CheckMissingLyricsAlbumTracksCommand { get; }
     public ICommand TransferActionTargetToStorageCommand { get; }
     public ICommand AutoSplitTransferActionTargetCommand { get; }
     public ICommand TransferActionTargetToDefaultCommand { get; }
+    public ICommand SyncUpdatedActionTargetToPlayerCommand { get; }
+    public ICommand DownloadActionTargetLyricsCommand { get; }
     public ICommand OpenActionTargetCommand { get; }
     public ICommand ShowActionTargetInExplorerCommand { get; }
     public ICommand EditActionTargetTagsCommand { get; }
     public ICommand OpenActionTargetInTagManagerCommand { get; }
+    public ICommand SearchActionTargetMusicBrainzCommand { get; }
+    public ICommand SearchActionTargetVocaDbCommand { get; }
+    public ICommand OpenActionTargetInLyricsDownloaderCommand { get; }
     public ICommand CopyActionTargetPathCommand { get; }
 
-    /// <summary>「タグ整備で開く」（引数は対象の曲）</summary>
-    public event EventHandler<IReadOnlyList<LibraryTrack>>? OpenInTagManagerRequested;
+    /// <summary>「タグ整備・歌詞で開く」（対象の曲と実行アクション）</summary>
+    public event EventHandler<(IReadOnlyList<LibraryTrack> Tracks, TagManagerOpenAction Action)>? OpenInTagManagerRequested;
 
     /// <summary>右クリックメニューやクイック転送で参照するプレイヤー ViewModel</summary>
     public PlayerViewModel? Player => _player;
 
-    /// <summary>ライブラリから各機能（取り込み・整理・プレイヤー転送・タグ Undo）へ接続する</summary>
+    /// <summary>右クリックメニューや直接歌詞ダウンロードで参照するタグ整備 ViewModel</summary>
+    public TagManagerViewModel? TagManager => _tagManager;
+
+    /// <summary>ライブラリから各機能（取り込み・整理・プレイヤー転送・タグ整備・歌詞DL・タグ Undo）へ接続する</summary>
     public void ConnectHub(
         PlayerViewModel player,
+        TagManagerViewModel tagManager,
         Func<Task> importFolderCallback,
         Action openOrganizeTabCallback,
         Action openPlayerTabCallback,
+        Action openTagManagerTabCallback,
         Func<Task> undoTagEditCallback,
         Func<bool> canUndoTagEdit,
         Func<bool> canStartExclusive)
     {
         _player = player;
+        _tagManager = tagManager;
         _importFolderCallback = importFolderCallback;
         _openOrganizeTabCallback = openOrganizeTabCallback;
         _openPlayerTabCallback = openPlayerTabCallback;
+        _openTagManagerTabCallback = openTagManagerTabCallback;
         _undoTagEditCallback = undoTagEditCallback;
         _canUndoTagEdit = canUndoTagEdit;
         _canStartExclusive = canStartExclusive;
-        OnPropertiesChanged(nameof(Player), nameof(CanUndoTagEdit));
+        OnPropertiesChanged(nameof(Player), nameof(TagManager), nameof(CanUndoTagEdit));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -477,14 +575,9 @@ public sealed class LibraryViewModel : ViewModelBase
         {
             if (!SetField(ref _albumView, value)) return;
             if (_prefs != null) _prefs.LibraryAlbumView = value;
-            _openedAlbumKey = null;
             ApplyFilters();
         }
     }
-
-    /// <summary>アルバムを開いて、その曲一覧を表示している</summary>
-    public bool IsInsideAlbum => _openedAlbumKey != null;
-    public string OpenedAlbumTitle { get => _openedAlbumTitle; private set => SetField(ref _openedAlbumTitle, value); }
 
     /// <summary>右側の「詳細・音質 / 歌詞 / タグ編集」のどれを表示するか</summary>
     public int DetailTabIndex { get => _detailTabIndex; set => SetField(ref _detailTabIndex, value); }
@@ -500,7 +593,7 @@ public sealed class LibraryViewModel : ViewModelBase
     };
 
     /// <summary>タグの書き込みを有効にする（書き込み後に呼ぶ処理も渡す）</summary>
-    public void EnableTagEditing(MetadataEnrichmentService enrichment, Func<Task> afterSaved)
+    public void EnableTagEditing(MetadataEnrichmentService enrichment, Func<IReadOnlyList<string>, Task> afterSaved)
     {
         _enrichment = enrichment;
         _afterTagsSaved = afterSaved;
@@ -518,7 +611,38 @@ public sealed class LibraryViewModel : ViewModelBase
     public string YearFromText          { get => _yearFromText; set { if (SetField(ref _yearFromText, value)) { OnPropertyChanged(nameof(YearFilterError)); ApplyFilters(); } } }
     public string YearToText            { get => _yearToText;   set { if (SetField(ref _yearToText, value)) { OnPropertyChanged(nameof(YearFilterError)); ApplyFilters(); } } }
     public string Search                { get => _search; set { if (SetField(ref _search, value)) ApplyFilters(); } }
-    public bool OnlyWithLyrics          { get => _onlyWithLyrics; set { if (SetField(ref _onlyWithLyrics, value)) ApplyFilters(); } }
+    public bool OnlyWithLyrics
+    {
+        get => _onlyWithLyrics;
+        set
+        {
+            if (SetField(ref _onlyWithLyrics, value))
+            {
+                if (value && _onlyWithoutLyrics)
+                {
+                    _onlyWithoutLyrics = false;
+                    OnPropertyChanged(nameof(OnlyWithoutLyrics));
+                }
+                ApplyFilters();
+            }
+        }
+    }
+    public bool OnlyWithoutLyrics
+    {
+        get => _onlyWithoutLyrics;
+        set
+        {
+            if (SetField(ref _onlyWithoutLyrics, value))
+            {
+                if (value && _onlyWithLyrics)
+                {
+                    _onlyWithLyrics = false;
+                    OnPropertyChanged(nameof(OnlyWithLyrics));
+                }
+                ApplyFilters();
+            }
+        }
+    }
     public bool OnlyWithoutArtwork      { get => _onlyWithoutArtwork; set { if (SetField(ref _onlyWithoutArtwork, value)) ApplyFilters(); } }
     public bool HideOffVocal            { get => _hideOffVocal; set { if (SetField(ref _hideOffVocal, value)) ApplyFilters(); } }
     public bool IncludeDuplicates       { get => _includeDuplicates; set { if (SetField(ref _includeDuplicates, value)) { PopulateFacets(); ApplyFilters(); } } }
@@ -573,35 +697,111 @@ public sealed class LibraryViewModel : ViewModelBase
     public double CardHeight => ThumbnailSize; // アルバムジャケットは 1:1 正方形！
 
     public bool HasTracks => _filtered.Count > 0;
-    public bool HasSelection => _selected != null;
-    public bool HasAlbumTracks => AlbumTracks.Count > 0;
+    public int SelectedItemsCount => SelectedItems.Count;
+    public bool HasSelection => SelectedItems.Count > 0;
+    public bool HasMultipleSelection => SelectedItems.Count > 1;
+    public bool HasAlbumTracks => !HasMultipleSelection && AlbumTracks.Count > 0;
+    public bool HasSingleTrackPreview => !HasMultipleSelection && AlbumTracks.Count == 0;
     public int CheckedTrackCount => AlbumTracks.Count(t => t.IsChecked);
     public bool HasCheckedTracks => CheckedTrackCount > 0;
     public bool HasUntransferredAlbumTracks => HasDeviceComparison && AlbumTracks.Any(t => t.Exists && !t.IsTransferredOnDevice);
-    public bool IsTrackFocused => _activeAlbumTrack != null;
-    public bool HasSelectedLyrics => !string.IsNullOrWhiteSpace(_selectedLyrics);
+    public bool HasMissingLyricsAlbumTracks => AlbumTracks.Any(t => t.IsMissingVocalLyrics);
+    public int VisibleMissingLyricsCount => _filteredTracks.Count(i => i.Track.Exists && !i.Track.HasAnyLyrics && !i.Track.IsOffVocal);
+    public bool HasVisibleMissingLyrics => VisibleMissingLyricsCount > 0;
+    public string VisibleLyricsDownloadLabel => VisibleMissingLyricsCount > 0
+        ? $"表示中の歌詞をDL ({VisibleMissingLyricsCount:N0})"
+        : "表示中の歌詞をDL";
+    public bool IsTrackFocused => !HasMultipleSelection && _activeAlbumTrack != null;
+    public bool HasSelectedLyrics => !HasMultipleSelection && !string.IsNullOrWhiteSpace(_selectedLyrics);
     public bool HasSelectedExternalLyrics
     {
         get
         {
+            if (HasMultipleSelection) return false;
             var lp = (_activeAlbumTrack?.Track ?? _selected?.Track)?.LyricsFilePath;
             return lp != null && File.Exists(lp);
         }
     }
 
-    public string SelectedHeaderTitle => _selected?.Title ?? string.Empty;
-    public string SelectedHeaderSubtitle => _selected?.Caption ?? string.Empty;
-    public string SelectedHeaderMeta => _selected?.SubCaption ?? string.Empty;
-    public string SelectedHeaderDeviceText => HasDeviceComparison && _selected != null ? _selected.DevicePresence.DetailText : string.Empty;
-    public bool SelectedIsTransferred => _selected?.IsTransferredOnDevice ?? false;
-    public bool SelectedIsPartiallyTransferred => _selected?.IsPartiallyTransferredOnDevice ?? false;
-    public bool SelectedIsDuplicated => _selected?.IsDuplicatedOnDevice ?? false;
-    public DeviceSyncStatus SelectedDeviceSyncStatus => _selected?.DeviceSyncStatus ?? DeviceSyncStatus.NotTransferred;
+    public string MultiSelectionBannerText
+    {
+        get
+        {
+            if (!HasMultipleSelection) return string.Empty;
+            var tracks = GetSelectedItemsTracks();
+            bool allAlbums = SelectedItems.All(i => i.IsAlbum);
+            return allAlbums
+                ? $"{SelectedItems.Count:N0} アルバム（計 {tracks.Count:N0} 曲）を選択中"
+                : $"{SelectedItems.Count:N0} 曲を選択中";
+        }
+    }
+
+    public string SelectedHeaderTitle
+    {
+        get
+        {
+            if (HasMultipleSelection)
+                return SelectedItems.All(i => i.IsAlbum)
+                    ? $"{SelectedItems.Count:N0} アルバムを選択中"
+                    : $"{SelectedItems.Count:N0} 件を選択中";
+            return _selected?.Title ?? string.Empty;
+        }
+    }
+
+    public string SelectedHeaderSubtitle
+    {
+        get
+        {
+            if (HasMultipleSelection)
+            {
+                var tracks = GetSelectedItemsTracks();
+                var totalSec = tracks.Sum(t => t.Asset.Metadata?.DurationSeconds ?? 0);
+                var totalBytes = tracks.Sum(t => t.Asset.FileSize);
+                return $"計 {tracks.Count:N0} 曲 · {AudioFormats.FormatTotalDuration(totalSec)} · {FileSizeConverter.Format(totalBytes)}";
+            }
+            return _selected?.Caption ?? string.Empty;
+        }
+    }
+
+    public string SelectedHeaderMeta
+    {
+        get
+        {
+            if (HasMultipleSelection)
+            {
+                var tracks = GetSelectedItemsTracks();
+                int lyrics = tracks.Count(t => t.HasAnyLyrics);
+                int missing = tracks.Count(t => !t.HasAnyLyrics && !t.IsOffVocal);
+                return missing > 0
+                    ? $"歌詞 {lyrics:N0}/{tracks.Count:N0} 曲 · 未取得 {missing:N0} 曲"
+                    : $"歌詞 {lyrics:N0}/{tracks.Count:N0} 曲";
+            }
+            return _selected?.SubCaption ?? string.Empty;
+        }
+    }
+
+    private Domain.Entities.DevicePresence EffectiveSelectedPresence =>
+        HasMultipleSelection
+            ? (_deviceSummary == null
+                ? Domain.Entities.DevicePresence.Empty
+                : Domain.Entities.DevicePresence.Aggregate(SelectedItems.Select(i => i.DevicePresence).ToList()))
+            : (_selected?.DevicePresence ?? Domain.Entities.DevicePresence.Empty);
+
+    public string SelectedHeaderDeviceText => HasDeviceComparison && HasSelection ? EffectiveSelectedPresence.DetailText : string.Empty;
+    public bool SelectedIsTransferred => EffectiveSelectedPresence.IsTransferred;
+    public bool SelectedIsNeedsUpdate => EffectiveSelectedPresence.NeedsUpdate;
+    public bool SelectedIsPartiallyTransferred => EffectiveSelectedPresence.IsPartiallyTransferred;
+    public bool SelectedIsDuplicated => EffectiveSelectedPresence.IsDuplicatedAcrossStorages;
+    public DeviceSyncStatus SelectedDeviceSyncStatus => EffectiveSelectedPresence.SyncStatus;
+    public bool HasSelectedNeedsUpdate => HasDeviceComparison && SelectedItems.Any(i => i.IsNeedsUpdateOnDevice);
+    public bool HasActionTargetNeedsUpdate => HasDeviceComparison && GetActiveActionTracks().Any(t =>
+        _deviceSummary?.FindPresence(t.CurrentPath, t.Asset.FileSize).NeedsUpdate == true);
 
     public string ActiveScopeLabel
     {
         get
         {
+            if (HasMultipleSelection) return MultiSelectionBannerText;
             if (HasCheckedTracks) return $"チェック中: {CheckedTrackCount:N0} 曲";
             if (_activeAlbumTrack != null) return $"選択曲: {_activeAlbumTrack.TrackNo}  {_activeAlbumTrack.Title}";
             if (_selected?.IsAlbum == true) return $"アルバム全体 ({AlbumTracks.Count:N0} 曲)";
@@ -614,6 +814,10 @@ public sealed class LibraryViewModel : ViewModelBase
     {
         get
         {
+            if (HasMultipleSelection)
+                return SelectedItems.All(i => i.IsAlbum)
+                    ? $"選択 {SelectedItems.Count:N0} アルバムを転送"
+                    : $"選択 {SelectedItems.Count:N0} 曲を転送";
             if (HasCheckedTracks) return $"チェック {CheckedTrackCount:N0} 曲を転送";
             if (_activeAlbumTrack != null) return "この曲を転送";
             if (_selected?.IsAlbum == true) return $"アルバム ({_selected.Tracks.Count:N0} 曲) を転送";
@@ -621,8 +825,54 @@ public sealed class LibraryViewModel : ViewModelBase
         }
     }
 
-    public string ActionOpenLabel =>
-        _activeAlbumTrack != null || (_selected is { IsAlbum: false }) ? "再生" : "曲グリッドで開く";
+    public string ActionLyricsDownloadLabel
+    {
+        get
+        {
+            if (HasMultipleSelection)
+            {
+                int missing = GetSelectedItemsTracks().Count(t => !t.HasAnyLyrics && !t.IsOffVocal);
+                return missing > 0 ? $"歌詞をまとめてDL ({missing:N0}曲)" : "歌詞をまとめてDL";
+            }
+            if (HasCheckedTracks)
+            {
+                int missing = AlbumTracks.Count(r => r.IsChecked && r.IsMissingVocalLyrics);
+                return missing > 0 ? $"歌詞DL ({missing:N0}曲)" : $"歌詞DL ({CheckedTrackCount:N0}曲)";
+            }
+            if (_activeAlbumTrack != null)
+                return _activeAlbumTrack.HasLyrics ? "歌詞を再取得" : "この曲の歌詞DL";
+            if (_selected?.IsAlbum == true)
+                return _selected.MissingLyricsCount > 0 ? $"歌詞DL ({_selected.MissingLyricsCount:N0}曲)" : "歌詞DL";
+            if (_selected != null)
+                return _selected.Track.HasAnyLyrics ? "歌詞を再取得" : "歌詞DL";
+            return "歌詞DL";
+        }
+    }
+
+    public string ActionLyricsEmptyHint
+    {
+        get
+        {
+            if (HasMultipleSelection)
+            {
+                int missing = GetSelectedItemsTracks().Count(t => !t.HasAnyLyrics && !t.IsOffVocal);
+                return missing > 0
+                    ? $"選択中の {SelectedItems.Count:N0} 件に未取得のボーカル曲が {missing:N0} 曲あります。\n下のボタンから LRCLIB よりまとめてダウンロードできます。"
+                    : $"選択中の {SelectedItems.Count:N0} 件はすべてのボーカル曲に歌詞があります。";
+            }
+            if (_activeAlbumTrack != null)
+                return _activeAlbumTrack.Track.IsOffVocal
+                    ? "この曲は Off Vocal / Instrumental 曲です。"
+                    : "この曲にはまだ歌詞がありません。下のボタンから LRCLIB より直接ダウンロードできます。";
+            if (_selected?.IsAlbum == true)
+                return _selected.MissingLyricsCount > 0
+                    ? $"上の収録曲をクリックすると歌詞が表示されます。\n未取得 {_selected.MissingLyricsCount:N0} 曲の歌詞を下のボタンから直接ダウンロードできます。"
+                    : "上の収録曲をクリックすると歌詞が表示されます。";
+            return "この曲にはまだ歌詞がありません。下のボタンから LRCLIB より直接ダウンロードできます。";
+        }
+    }
+
+    public string ActionOpenLabel => "再生";
 
     public string Status { get => _status; private set => SetField(ref _status, value); }
     public ImageSource? Preview { get => _preview; private set => SetField(ref _preview, value); }
@@ -633,7 +883,7 @@ public sealed class LibraryViewModel : ViewModelBase
     public LibraryItemViewModel? Selected
     {
         get => _selected;
-        set => SetSelectedInternal(value, promptUnsaved: true);
+        set => SelectSingleInternal(value, promptUnsaved: true);
     }
 
     public AlbumTrackRowViewModel? ActiveAlbumTrack
@@ -642,41 +892,148 @@ public sealed class LibraryViewModel : ViewModelBase
         set => SetActiveAlbumTrackInternal(value, promptUnsaved: true);
     }
 
-    private void SetSelectedInternal(LibraryItemViewModel? value, bool promptUnsaved)
+    private void SelectSingleInternal(LibraryItemViewModel? value, bool promptUnsaved)
     {
-        if (ReferenceEquals(_selected, value)) return;
-        if (promptUnsaved && HasUnsavedTagEdits)
+        IReadOnlyList<LibraryItemViewModel> next = value != null ? [value] : [];
+        if (ApplySelectionInternal(next, value, promptUnsaved))
+            _selectionAnchor = value;
+    }
+
+    /// <summary>左クリック（通常 / Ctrl トグル / Shift 範囲選択）を処理する</summary>
+    public void HandleItemClick(LibraryItemViewModel item, bool ctrl, bool shift)
+    {
+        if (shift && _selectionAnchor != null)
+        {
+            int from = _filtered.IndexOf(_selectionAnchor);
+            int to = _filtered.IndexOf(item);
+            if (from >= 0 && to >= 0)
+            {
+                int start = Math.Min(from, to);
+                int end = Math.Max(from, to);
+                var next = ctrl ? SelectedItems.ToList() : new List<LibraryItemViewModel>();
+                var existing = new HashSet<LibraryItemViewModel>(next);
+                for (int i = start; i <= end; i++)
+                {
+                    if (existing.Add(_filtered[i]))
+                        next.Add(_filtered[i]);
+                }
+                ApplySelectionInternal(next, item, promptUnsaved: true);
+                return;
+            }
+        }
+
+        if (ctrl)
+        {
+            ToggleItemSelection(item);
+            return;
+        }
+
+        SelectSingleInternal(item, promptUnsaved: true);
+    }
+
+    /// <summary>指定カードの選択状態をトグルする（チェックボックス・Ctrl+クリック共通）</summary>
+    public void ToggleItemSelection(LibraryItemViewModel item)
+    {
+        var next = SelectedItems.ToList();
+        LibraryItemViewModel? nextPrimary;
+        if (next.Remove(item))
+        {
+            nextPrimary = ReferenceEquals(_selected, item) ? next.LastOrDefault() : _selected;
+        }
+        else
+        {
+            next.Add(item);
+            nextPrimary = item;
+        }
+        if (ApplySelectionInternal(next, nextPrimary, promptUnsaved: true))
+            _selectionAnchor = item;
+    }
+
+    /// <summary>右クリック時：既に複数選択中の一部なら選択を維持し、未選択カードなら単一選択へ切り替える</summary>
+    public void HandleItemRightClick(LibraryItemViewModel item)
+    {
+        if (item.IsSelected)
+        {
+            if (!ReferenceEquals(_selected, item))
+            {
+                _selected = item;
+                OnPropertyChanged(nameof(Selected));
+            }
+            return;
+        }
+        SelectSingleInternal(item, promptUnsaved: true);
+    }
+
+    public void RemoveFromSelection(LibraryItemViewModel item)
+    {
+        if (!item.IsSelected) return;
+        ToggleItemSelection(item);
+    }
+
+    public void SelectAllItems()
+    {
+        if (_filtered.Count == 0) return;
+        var primary = _selected != null && _filtered.Contains(_selected) ? _selected : _filtered[0];
+        if (ApplySelectionInternal(_filtered.ToList(), primary, promptUnsaved: true))
+            _selectionAnchor ??= primary;
+    }
+
+    public void ClearSelection()
+    {
+        if (!HasSelection) return;
+        if (ApplySelectionInternal([], null, promptUnsaved: true))
+            _selectionAnchor = null;
+    }
+
+    private bool ApplySelectionInternal(
+        IReadOnlyList<LibraryItemViewModel> nextItems,
+        LibraryItemViewModel? primary,
+        bool promptUnsaved)
+    {
+        bool sameList = nextItems.Count == SelectedItems.Count
+            && nextItems.SequenceEqual(SelectedItems)
+            && ReferenceEquals(_selected, primary);
+        if (sameList) return true;
+
+        if (promptUnsaved && HasUnsavedTagEdits && (_prefs?.ConfirmOnUnsavedTagDiscard ?? true))
         {
             if (!Dialogs.Confirm(
                 "編集中のタグが未保存です。\nこのまま別の曲・アルバムへ切り替えると編集内容は破棄されます。続けますか？",
                 "未保存のタグ変更", warning: true))
-                return;
+                return false;
         }
 
-        // 同じアルバムの再読み込み（DAP照合・タグ保存後など）ならチェック状態と選択曲を引き継ぐ
-        var prevAlbumKey = _selected?.Album?.Key;
-        var nextAlbumKey = value?.Album?.Key;
-        bool sameAlbum = prevAlbumKey != null && string.Equals(prevAlbumKey, nextAlbumKey, StringComparison.OrdinalIgnoreCase);
-        var prevCheckedPaths = sameAlbum
+        // 同じ単一アルバムの再読み込み（DAP照合・タグ保存・歌詞DL後など）ならチェック状態と選択曲を引き継ぐ
+        var prevAlbumKey = SelectedItems.Count == 1 ? _selected?.Album?.Key : null;
+        var nextAlbumKey = nextItems.Count == 1 ? primary?.Album?.Key : null;
+        bool sameSingleAlbum = prevAlbumKey != null && string.Equals(prevAlbumKey, nextAlbumKey, StringComparison.OrdinalIgnoreCase);
+        var prevCheckedPaths = sameSingleAlbum
             ? AlbumTracks.Where(r => r.IsChecked).Select(r => r.Track.CurrentPath).ToHashSet(Infrastructure.PathUtil.Comparer)
             : null;
-        var prevActivePath = sameAlbum ? _activeAlbumTrack?.Track.CurrentPath : null;
+        var prevActivePath = sameSingleAlbum ? _activeAlbumTrack?.Track.CurrentPath : null;
 
-        if (_selected != null) _selected.IsSelected = false;
-        _selected = value;
-        if (_selected != null) _selected.IsSelected = true;
+        foreach (var old in SelectedItems) old.IsSelected = false;
+        SelectedItems.Clear();
+        foreach (var next in nextItems)
+        {
+            next.IsSelected = true;
+            SelectedItems.Add(next);
+        }
 
-        PopulateAlbumTracks(_selected, prevCheckedPaths, prevActivePath);
+        _selected = primary ?? SelectedItems.LastOrDefault();
+
+        PopulateAlbumTracks(SelectedItems.Count == 1 ? _selected : null, prevCheckedPaths, prevActivePath);
         NotifySelectionHeaderChanged();
         LoadTagEditor(GetActiveActionTracks());
         _ = LoadActivePreviewAndLyricsAsync();
         CommandManager.InvalidateRequerySuggested();
+        return true;
     }
 
     private void SetActiveAlbumTrackInternal(AlbumTrackRowViewModel? value, bool promptUnsaved)
     {
         if (ReferenceEquals(_activeAlbumTrack, value)) return;
-        if (promptUnsaved && HasUnsavedTagEdits)
+        if (promptUnsaved && HasUnsavedTagEdits && (_prefs?.ConfirmOnUnsavedTagDiscard ?? true))
         {
             if (!Dialogs.Confirm(
                 "編集中のタグが未保存です。\nこのまま別の曲へ切り替えると編集内容は破棄されます。続けますか？",
@@ -689,6 +1046,8 @@ public sealed class LibraryViewModel : ViewModelBase
             nameof(IsTrackFocused),
             nameof(ActiveScopeLabel),
             nameof(ActionTransferLabel),
+            nameof(ActionLyricsDownloadLabel),
+            nameof(ActionLyricsEmptyHint),
             nameof(ActionOpenLabel),
             nameof(HasSelectedExternalLyrics));
         LoadTagEditor(GetActiveActionTracks());
@@ -723,28 +1082,41 @@ public sealed class LibraryViewModel : ViewModelBase
         OnPropertiesChanged(
             nameof(ActiveAlbumTrack),
             nameof(HasAlbumTracks),
+            nameof(HasSingleTrackPreview),
             nameof(IsTrackFocused),
             nameof(CheckedTrackCount),
             nameof(HasCheckedTracks),
-            nameof(HasUntransferredAlbumTracks));
+            nameof(HasUntransferredAlbumTracks),
+            nameof(HasMissingLyricsAlbumTracks));
     }
 
     private void NotifySelectionHeaderChanged()
     {
         OnPropertiesChanged(
             nameof(Selected),
+            nameof(SelectedItemsCount),
             nameof(HasSelection),
+            nameof(HasMultipleSelection),
+            nameof(HasAlbumTracks),
+            nameof(HasSingleTrackPreview),
+            nameof(HasSelectedLyrics),
             nameof(HasSelectedExternalLyrics),
+            nameof(MultiSelectionBannerText),
             nameof(SelectedHeaderTitle),
             nameof(SelectedHeaderSubtitle),
             nameof(SelectedHeaderMeta),
             nameof(SelectedHeaderDeviceText),
             nameof(SelectedIsTransferred),
+            nameof(SelectedIsNeedsUpdate),
             nameof(SelectedIsPartiallyTransferred),
             nameof(SelectedIsDuplicated),
             nameof(SelectedDeviceSyncStatus),
+            nameof(HasSelectedNeedsUpdate),
+            nameof(HasActionTargetNeedsUpdate),
             nameof(ActiveScopeLabel),
             nameof(ActionTransferLabel),
+            nameof(ActionLyricsDownloadLabel),
+            nameof(ActionLyricsEmptyHint),
             nameof(ActionOpenLabel));
     }
 
@@ -753,15 +1125,59 @@ public sealed class LibraryViewModel : ViewModelBase
         OnPropertiesChanged(
             nameof(CheckedTrackCount),
             nameof(HasCheckedTracks),
+            nameof(HasActionTargetNeedsUpdate),
             nameof(ActiveScopeLabel),
-            nameof(ActionTransferLabel));
+            nameof(ActionTransferLabel),
+            nameof(ActionLyricsDownloadLabel));
         if (!HasUnsavedTagEdits)
             LoadTagEditor(GetActiveActionTracks());
         CommandManager.InvalidateRequerySuggested();
     }
 
+    private List<LibraryTrack> GetSelectedItemsTracks()
+    {
+        if (SelectedItems.Count == 0) return [];
+        if (SelectedItems.Count == 1) return SelectedItems[0].Tracks.Where(t => t.Exists).ToList();
+        var seen = new HashSet<string>(Infrastructure.PathUtil.Comparer);
+        var result = new List<LibraryTrack>();
+        foreach (var item in SelectedItems)
+            foreach (var t in item.Tracks)
+                if (t.Exists && seen.Add(t.CurrentPath))
+                    result.Add(t);
+        return result;
+    }
+
+    private string GetSelectedItemsDescription() =>
+        SelectedItems.Count switch
+        {
+            0 => string.Empty,
+            1 => SelectedItems[0].Title,
+            _ => SelectedItems.All(i => i.IsAlbum)
+                ? $"選択した {SelectedItems.Count:N0} アルバム"
+                : $"選択した {SelectedItems.Count:N0} 曲",
+        };
+
+    /// <summary>右クリックメニュー用：複数選択中のカードなら全選択アイテムの曲、そうでなければ対象カード単体の曲</summary>
+    private IReadOnlyList<LibraryTrack> GetContextTracks(object? p)
+    {
+        var item = ResolveItem(p);
+        if (HasMultipleSelection && (item == null || item.IsSelected))
+            return GetSelectedItemsTracks();
+        return item != null ? item.Tracks.Where(t => t.Exists).ToList() : [];
+    }
+
+    private string GetContextDescription(object? p)
+    {
+        var item = ResolveItem(p);
+        if (HasMultipleSelection && (item == null || item.IsSelected))
+            return GetSelectedItemsDescription();
+        return item?.Title ?? string.Empty;
+    }
+
     public IReadOnlyList<LibraryTrack> GetActiveActionTracks()
     {
+        if (HasMultipleSelection)
+            return GetSelectedItemsTracks();
         if (HasCheckedTracks)
             return AlbumTracks.Where(r => r.IsChecked && r.Exists).Select(r => r.Track).ToList();
         if (_activeAlbumTrack != null && _activeAlbumTrack.Exists)
@@ -773,6 +1189,8 @@ public sealed class LibraryViewModel : ViewModelBase
 
     private string GetActiveActionDescription()
     {
+        if (HasMultipleSelection)
+            return GetSelectedItemsDescription();
         if (HasCheckedTracks)
             return $"{_selected?.Title}（チェック {CheckedTrackCount} 曲）";
         if (_activeAlbumTrack != null)
@@ -934,6 +1352,7 @@ public sealed class LibraryViewModel : ViewModelBase
             YearTo             = yTo,
             Search             = _search,
             OnlyWithLyrics     = _onlyWithLyrics,
+            OnlyWithoutLyrics  = _onlyWithoutLyrics,
             OnlyWithoutArtwork = _onlyWithoutArtwork,
             HideOffVocal       = _hideOffVocal,
             IncludeDuplicates  = _includeDuplicates,
@@ -942,7 +1361,10 @@ public sealed class LibraryViewModel : ViewModelBase
         };
 
         var matched = LibraryService.Filter(_all, criteria);
-        var prevKey = _selected?.Album?.Key ?? _selected?.CurrentPath;
+        var prevSelectedKeys = SelectedItems
+            .Select(x => x.Album?.Key ?? x.CurrentPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var prevPrimaryKey = _selected?.Album?.Key ?? _selected?.CurrentPath;
         int DecodeWidth() => ArtworkLoader.BucketWidth(ThumbnailSize);
 
         var items = matched.Select(t =>
@@ -956,6 +1378,7 @@ public sealed class LibraryViewModel : ViewModelBase
             items = _deviceFilter switch
             {
                 "転送済み（どこかにあり）" => items.Where(i => i.IsTransferredOnDevice),
+                "タグ更新あり（要同期）"     => items.Where(i => i.IsNeedsUpdateOnDevice),
                 "未転送のみ"                 => items.Where(i => !i.IsTransferredOnDevice),
                 "複数ストレージ重複のみ"     => items.Where(i => i.IsDuplicatedOnDevice),
                 _ => items,
@@ -971,39 +1394,29 @@ public sealed class LibraryViewModel : ViewModelBase
             var byTrack = new Dictionary<LibraryTrack, LibraryItemViewModel>(ReferenceEqualityComparer.Instance);
             foreach (var i in _filteredTracks) byTrack.TryAdd(i.Track, i);
 
-            var opened = _openedAlbumKey != null ? albums.FirstOrDefault(a => a.Key == _openedAlbumKey) : null;
-            if (opened != null)
+            _filtered = albums.Select(a =>
             {
-                // アルバムを開いているときは、その曲だけをディスク・トラック番号順に並べる
-                _filtered = opened.OrderedTracks.Where(byTrack.ContainsKey).Select(t => byTrack[t]).ToList();
-                OpenedAlbumTitle = $"{opened.Album} — {opened.AlbumArtist}（{opened.Tracks.Count:N0} 曲）";
-            }
-            else
-            {
-                _openedAlbumKey = null;
-                _filtered = albums.Select(a =>
-                {
-                    var albumPresence = _deviceSummary == null
-                        ? Domain.Entities.DevicePresence.Empty
-                        : Domain.Entities.DevicePresence.Aggregate(
-                            a.Tracks.Select(t => byTrack.TryGetValue(t, out var vm) ? vm.DevicePresence : Domain.Entities.DevicePresence.Empty).ToList());
-                    return new LibraryItemViewModel(a, DecodeWidth, albumPresence);
-                }).ToList();
-            }
+                var albumPresence = _deviceSummary == null
+                    ? Domain.Entities.DevicePresence.Empty
+                    : Domain.Entities.DevicePresence.Aggregate(
+                        a.Tracks.Select(t => byTrack.TryGetValue(t, out var vm) ? vm.DevicePresence : Domain.Entities.DevicePresence.Empty).ToList());
+                return new LibraryItemViewModel(a, DecodeWidth, albumPresence);
+            }).ToList();
         }
         else
         {
-            _openedAlbumKey = null;
             _filtered = _filteredTracks;
         }
-        OnPropertyChanged(nameof(IsInsideAlbum));
         RebuildRows();
 
         var totalBytes = _filteredTracks.Sum(i => i.Track.Asset.FileSize);
         var totalSec = _filteredTracks.Sum(i => i.Track.Asset.Metadata?.DurationSeconds ?? 0);
         int transferredShown = _deviceSummary != null ? _filteredTracks.Count(i => i.IsTransferredOnDevice) : 0;
-        var playerNote = _deviceSummary != null ? $" / 転送済み {transferredShown:N0} 曲" : "";
-        var albumNote = _albumView && _openedAlbumKey == null ? $"{albumCount:N0} アルバム / " : "";
+        int needsUpdateShown = _deviceSummary != null ? _filteredTracks.Count(i => i.IsNeedsUpdateOnDevice) : 0;
+        var playerNote = _deviceSummary != null
+            ? $" / 転送済み {transferredShown:N0} 曲{(needsUpdateShown > 0 ? $"（タグ更新 {needsUpdateShown:N0}）" : "")}"
+            : "";
+        var albumNote = _albumView ? $"{albumCount:N0} アルバム / " : "";
 
         Status = _all.Count == 0
             ? "まだライブラリに楽曲がありません。「フォルダを読み込む」から音楽フォルダを登録するか、「整理・取り込み」タブで整理を実行してください。"
@@ -1011,11 +1424,21 @@ public sealed class LibraryViewModel : ViewModelBase
                 ? $"条件に一致する楽曲がありません（全 {_all.Count:N0} 曲）"
                 : $"{albumNote}{_filteredTracks.Count:N0} / {_all.Count:N0} 曲  （{FileSizeConverter.Format(totalBytes)} / 合計 {AudioFormats.FormatTotalDuration(totalSec)}{playerNote}）";
 
-        var nextSelection = prevKey != null
-            ? _filtered.FirstOrDefault(x => string.Equals(x.Album?.Key ?? x.CurrentPath, prevKey, StringComparison.OrdinalIgnoreCase))
-            : null;
-        SetSelectedInternal(nextSelection, promptUnsaved: false);
-        OnPropertiesChanged(nameof(HasTracks), nameof(IsEmptyLibrary));
+        var nextItems = prevSelectedKeys.Count > 0
+            ? _filtered.Where(x => prevSelectedKeys.Contains(x.Album?.Key ?? x.CurrentPath)).ToList()
+            : [];
+        var nextPrimary = prevPrimaryKey != null
+            ? nextItems.FirstOrDefault(x => string.Equals(x.Album?.Key ?? x.CurrentPath, prevPrimaryKey, StringComparison.OrdinalIgnoreCase))
+              ?? nextItems.LastOrDefault()
+            : nextItems.LastOrDefault();
+        ApplySelectionInternal(nextItems, nextPrimary, promptUnsaved: false);
+        _selectionAnchor = nextPrimary;
+        OnPropertiesChanged(
+            nameof(HasTracks),
+            nameof(IsEmptyLibrary),
+            nameof(VisibleMissingLyricsCount),
+            nameof(HasVisibleMissingLyrics),
+            nameof(VisibleLyricsDownloadLabel));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -1029,17 +1452,26 @@ public sealed class LibraryViewModel : ViewModelBase
         Rows.ReplaceAll(rows);
     }
 
-    public IReadOnlyList<LibraryItemViewModel>? MoveSelection(int delta)
+    public IReadOnlyList<LibraryItemViewModel>? MoveSelection(int delta, bool extendRange = false)
     {
         if (_filtered.Count == 0) return null;
         int idx = _selected != null ? _filtered.IndexOf(_selected) : -1;
         int next = idx < 0 ? 0 : Math.Clamp(idx + delta, 0, _filtered.Count - 1);
-        Selected = _filtered[next];
+        var target = _filtered[next];
+        if (extendRange)
+        {
+            _selectionAnchor ??= _selected ?? target;
+            HandleItemClick(target, ctrl: false, shift: true);
+        }
+        else
+        {
+            SelectSingleInternal(target, promptUnsaved: true);
+        }
         return RowContaining(next);
     }
 
-    public IReadOnlyList<LibraryItemViewModel>? MoveSelectionRow(int rowDelta) =>
-        MoveSelection(rowDelta * Math.Max(1, _columns));
+    public IReadOnlyList<LibraryItemViewModel>? MoveSelectionRow(int rowDelta, bool extendRange = false) =>
+        MoveSelection(rowDelta * Math.Max(1, _columns), extendRange);
 
     private IReadOnlyList<LibraryItemViewModel>? RowContaining(int index)
     {
@@ -1052,6 +1484,12 @@ public sealed class LibraryViewModel : ViewModelBase
         _previewCts?.Cancel();
         _previewCts?.Dispose();
         _previewCts = null;
+
+        if (HasMultipleSelection)
+        {
+            await LoadMultiSelectionPreviewAsync();
+            return;
+        }
 
         var item = _selected;
         if (item == null)
@@ -1077,6 +1515,58 @@ public sealed class LibraryViewModel : ViewModelBase
         }
 
         await LoadTrackPreviewAsync(item.Track, item.DevicePresence, item.Thumbnail);
+    }
+
+    private async Task LoadMultiSelectionPreviewAsync()
+    {
+        static string Join(IEnumerable<string?> values, int max = 4)
+        {
+            var list = values.Where(v => !string.IsNullOrWhiteSpace(v) && v != "Unknown")
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return list.Count <= max ? string.Join(" / ", list) : string.Join(" / ", list.Take(max)) + $" ほか {list.Count - max}";
+        }
+
+        var tracks = GetSelectedItemsTracks();
+        int lyricsCount = tracks.Count(t => t.HasAnyLyrics);
+        int missingLyrics = tracks.Count(t => !t.HasAnyLyrics && !t.IsOffVocal);
+        var totalSec = tracks.Sum(t => t.Asset.Metadata?.DurationSeconds ?? 0);
+        var totalBytes = tracks.Sum(t => t.Asset.FileSize);
+
+        var details = new List<KeyValuePair<string, string>>
+        {
+            new("選択中", SelectedHeaderTitle),
+            new("合計曲数", $"{tracks.Count:N0} 曲"),
+        };
+        var artists = Join(tracks.Select(t => t.AlbumArtist));
+        if (artists.Length > 0) details.Add(new("アーティスト", artists));
+        var formats = Join(tracks.Select(t => $"{t.Format} ({t.Spec})"));
+        if (formats.Length > 0) details.Add(new("音質・形式", formats));
+        if (totalSec > 0) details.Add(new("合計再生時間", AudioFormats.FormatTotalDuration(totalSec)));
+        details.Add(new("合計サイズ", FileSizeConverter.Format(totalBytes)));
+        details.Add(new("歌詞", missingLyrics > 0
+            ? $"{lyricsCount:N0} / {tracks.Count:N0} 曲（未取得 {missingLyrics:N0} 曲）"
+            : $"{lyricsCount:N0} / {tracks.Count:N0} 曲"));
+        if (_deviceSummary != null)
+            details.Add(new("プレイヤー転送", EffectiveSelectedPresence.DetailText));
+
+        SelectedDetails = details;
+        SelectedLyrics = string.Empty;
+        SelectedLyricsSource = string.Empty;
+        OnPropertyChanged(nameof(HasSelectedLyrics));
+
+        var rep = _selected ?? SelectedItems.FirstOrDefault();
+        Preview = rep?.Thumbnail;
+        if (rep?.Track is { Exists: true } t0)
+        {
+            var cts = new CancellationTokenSource();
+            _previewCts = cts;
+            try
+            {
+                var img = await ArtworkLoader.LoadAsync(t0.CurrentPath, t0.CoverImagePath, decodeWidth: 640, cts.Token);
+                if (!cts.IsCancellationRequested && img != null) Preview = img;
+            }
+            catch (OperationCanceledException) { }
+        }
     }
 
     private async Task LoadTrackPreviewAsync(LibraryTrack t, Domain.Entities.DevicePresence presence, ImageSource? fallbackThumbnail)
@@ -1191,10 +1681,11 @@ public sealed class LibraryViewModel : ViewModelBase
             _yearToText   = string.Empty;
             _search       = string.Empty;
             _onlyWithLyrics     = false;
+            _onlyWithoutLyrics  = false;
             _onlyWithoutArtwork = false;
             _hideOffVocal       = false;
             OnPropertiesChanged(nameof(DeviceFilter), nameof(YearFromText), nameof(YearToText), nameof(YearFilterError), nameof(Search),
-                nameof(OnlyWithLyrics), nameof(OnlyWithoutArtwork), nameof(HideOffVocal), nameof(IncludeDuplicates), nameof(IncludeMissing));
+                nameof(OnlyWithLyrics), nameof(OnlyWithoutLyrics), nameof(OnlyWithoutArtwork), nameof(HideOffVocal), nameof(IncludeDuplicates), nameof(IncludeMissing));
         }
         finally
         {
@@ -1235,13 +1726,9 @@ public sealed class LibraryViewModel : ViewModelBase
         if (ResolveItem(p) is not { Exists: true } item) return;
         if (item.Album is { } album)
         {
-            if (HasUnsavedTagEdits && !Dialogs.Confirm(
-                "編集中のタグが未保存です。破棄してアルバムを開きますか？", "未保存のタグ変更", warning: true))
-                return;
-            // アルバムを開いて曲一覧を表示する
-            _openedAlbumKey = album.Key;
-            SetSelectedInternal(null, promptUnsaved: false);
-            ApplyFilters();
+            var first = album.OrderedTracks.FirstOrDefault(t => t.Exists);
+            if (first != null)
+                Shell.OpenWithDefaultApp(first.CurrentPath);
             return;
         }
         Shell.OpenWithDefaultApp(item.CurrentPath);
@@ -1329,9 +1816,92 @@ public sealed class LibraryViewModel : ViewModelBase
         OnAlbumTrackCheckedChanged();
     }
 
+    private void CheckMissingLyricsAlbumTracks()
+    {
+        foreach (var row in AlbumTracks)
+            row.SetCheckedSilent(row.IsMissingVocalLyrics);
+        OnAlbumTrackCheckedChanged();
+    }
+
+    private void OpenTagManagerFromHub()
+    {
+        var tracks = GetActiveActionTracks();
+        if (tracks.Count > 0 && OpenInTagManagerRequested != null)
+            OpenInTagManagerRequested.Invoke(this, (tracks, TagManagerOpenAction.TagTable));
+        else
+            _openTagManagerTabCallback?.Invoke();
+    }
+
+    private void RequestOpenInTagManager(IReadOnlyList<LibraryTrack>? tracks, TagManagerOpenAction action)
+    {
+        if (tracks == null || tracks.Count == 0) return;
+        OpenInTagManagerRequested?.Invoke(this, (tracks, action));
+    }
+
+    /// <summary>アルバムカード右下の小型ボタン用（クリックしたそのカード単体の歌詞を即ダウンロード）</summary>
+    private async Task DownloadSingleItemLyricsAsync(object? p)
+    {
+        if (_tagManager == null || ResolveItem(p) is not { Exists: true } item) return;
+        bool skipExisting = item.IsAlbum || !item.Track.HasAnyLyrics;
+        var summary = await _tagManager.DownloadLyricsForTracksAsync(
+            item.Tracks,
+            sourceDescription: item.Title,
+            skipExisting: skipExisting,
+            confirm: false);
+        if (!string.IsNullOrWhiteSpace(summary))
+            Status = summary;
+    }
+
+    /// <summary>右クリックメニュー用（複数選択中なら全選択アルバム、単一ならそのカードの歌詞をダウンロード）</summary>
+    private async Task DownloadItemLyricsAsync(object? p)
+    {
+        if (_tagManager == null) return;
+        var tracks = GetContextTracks(p);
+        if (tracks.Count == 0) return;
+        var item = ResolveItem(p);
+        bool isMulti = HasMultipleSelection && (item == null || item.IsSelected);
+        bool skipExisting = isMulti || tracks.Count > 1 || !tracks[0].HasAnyLyrics;
+        var summary = await _tagManager.DownloadLyricsForTracksAsync(
+            tracks,
+            sourceDescription: GetContextDescription(p),
+            skipExisting: skipExisting,
+            confirm: isMulti);
+        if (!string.IsNullOrWhiteSpace(summary))
+            Status = summary;
+    }
+
+    private async Task DownloadVisibleLyricsAsync()
+    {
+        if (_tagManager == null) return;
+        var tracks = _filteredTracks.Select(i => i.Track).ToList();
+        var summary = await _tagManager.DownloadLyricsForTracksAsync(
+            tracks,
+            sourceDescription: "表示中のライブラリ",
+            skipExisting: true,
+            confirm: true);
+        if (!string.IsNullOrWhiteSpace(summary))
+            Status = summary;
+    }
+
+    private async Task DownloadActionTargetLyricsAsync()
+    {
+        if (_tagManager == null) return;
+        var tracks = GetActiveActionTracks();
+        if (tracks.Count == 0) return;
+        // 単曲フォーカスかつ既に歌詞ありなら再取得を試す。複数曲・アルバム全体・複数アルバムは未取得曲を対象にする
+        bool skipExisting = tracks.Count > 1 || !tracks[0].HasAnyLyrics;
+        var summary = await _tagManager.DownloadLyricsForTracksAsync(
+            tracks,
+            sourceDescription: GetActiveActionDescription(),
+            skipExisting: skipExisting,
+            confirm: HasMultipleSelection);
+        if (!string.IsNullOrWhiteSpace(summary))
+            Status = summary;
+    }
+
     private void OpenActionTarget()
     {
-        if (_activeAlbumTrack is { Exists: true } row)
+        if (!HasMultipleSelection && _activeAlbumTrack is { Exists: true } row)
         {
             Shell.OpenWithDefaultApp(row.Track.CurrentPath);
             return;
@@ -1341,7 +1911,7 @@ public sealed class LibraryViewModel : ViewModelBase
 
     private void ShowActionTargetInExplorer()
     {
-        if (_activeAlbumTrack is { Exists: true } row)
+        if (!HasMultipleSelection && _activeAlbumTrack is { Exists: true } row)
         {
             Shell.ShowInExplorer(row.Track.CurrentPath);
             return;
@@ -1351,26 +1921,32 @@ public sealed class LibraryViewModel : ViewModelBase
 
     private void CopyActionTargetPath()
     {
-        if (_activeAlbumTrack != null) CopyPathText(_activeAlbumTrack.Track.CurrentPath);
+        if (!HasMultipleSelection && _activeAlbumTrack != null) CopyPathText(_activeAlbumTrack.Track.CurrentPath);
         else if (Selected != null) CopyPathText(Selected.Album?.Folder ?? Selected.CurrentPath);
     }
 
     private async Task TransferSelectedToStorageAsync(DeviceStorageItemViewModel? storage)
     {
-        if (_player == null || storage == null || Selected is not { Exists: true } item) return;
-        await _player.TransferTracksToStorageAsync(item.Tracks, storage, item.Title);
+        if (_player == null || storage == null) return;
+        var tracks = GetSelectedItemsTracks();
+        if (tracks.Count == 0) return;
+        await _player.TransferTracksToStorageAsync(tracks, storage, GetSelectedItemsDescription());
     }
 
     private async Task AutoSplitTransferSelectedAsync()
     {
-        if (_player == null || Selected is not { Exists: true } item) return;
-        await _player.AutoSplitTransferTracksAsync(item.Tracks, item.Title);
+        if (_player == null) return;
+        var tracks = GetSelectedItemsTracks();
+        if (tracks.Count == 0) return;
+        await _player.AutoSplitTransferTracksAsync(tracks, GetSelectedItemsDescription());
     }
 
     private async Task TransferSelectedToDefaultAsync()
     {
-        if (_player == null || Selected is not { Exists: true } item) return;
-        await TransferTracksToDefaultStorageAsync(item.Tracks, item.Title);
+        if (_player == null) return;
+        var tracks = GetSelectedItemsTracks();
+        if (tracks.Count == 0) return;
+        await TransferTracksToDefaultStorageAsync(tracks, GetSelectedItemsDescription());
     }
 
     private async Task TransferActionTargetToStorageAsync(DeviceStorageItemViewModel? storage)
@@ -1397,6 +1973,22 @@ public sealed class LibraryViewModel : ViewModelBase
         await TransferTracksToDefaultStorageAsync(tracks, GetActiveActionDescription());
     }
 
+    private async Task SyncUpdatedSelectedToPlayerAsync()
+    {
+        if (_player == null) return;
+        var tracks = GetSelectedItemsTracks();
+        if (tracks.Count == 0) return;
+        await _player.SyncUpdatedTracksForSubsetAsync(tracks, GetSelectedItemsDescription());
+    }
+
+    private async Task SyncUpdatedActionTargetToPlayerAsync()
+    {
+        if (_player == null) return;
+        var tracks = GetActiveActionTracks();
+        if (tracks.Count == 0) return;
+        await _player.SyncUpdatedTracksForSubsetAsync(tracks, GetActiveActionDescription());
+    }
+
     private async Task TransferTracksToDefaultStorageAsync(IReadOnlyList<LibraryTrack> tracks, string description)
     {
         if (_player == null || tracks.Count == 0) return;
@@ -1414,18 +2006,6 @@ public sealed class LibraryViewModel : ViewModelBase
             return;
         }
         await _player.TransferTracksToStorageAsync(tracks, target, description);
-    }
-
-    /// <summary>アルバム一覧へ戻り、開いていたアルバムを選んだ状態にする</summary>
-    public void BackToAlbums()
-    {
-        if (_openedAlbumKey is not { } key) return;
-        if (HasUnsavedTagEdits && !Dialogs.Confirm(
-            "編集中のタグが未保存です。破棄してアルバム一覧へ戻りますか？", "未保存のタグ変更", warning: true))
-            return;
-        _openedAlbumKey = null;
-        ApplyFilters();
-        SetSelectedInternal(_filtered.FirstOrDefault(x => x.Album?.Key == key), promptUnsaved: false);
     }
 
     /// <summary>選んでいる項目の行（スクロール用）</summary>
@@ -1460,6 +2040,10 @@ public sealed class LibraryViewModel : ViewModelBase
         if (label.Length > 0) details.Add(new("レーベル", label));
         var catalog = Join(album.Tracks.Select(t => t.Asset.Metadata?.CatalogNumber));
         if (catalog.Length > 0) details.Add(new("カタログ番号", catalog));
+        var lyricsSummary = album.MissingLyricsTrackCount > 0
+            ? $"{album.LyricsTrackCount:N0} / {album.Tracks.Count:N0} 曲（未取得 {album.MissingLyricsTrackCount:N0} 曲）"
+            : $"{album.LyricsTrackCount:N0} / {album.Tracks.Count:N0} 曲";
+        details.Add(new("歌詞", lyricsSummary));
         if (_deviceSummary != null)
             details.Add(new("プレイヤー転送", item.DevicePresence.DetailText));
         details.Add(new("場所", album.Folder));
@@ -1551,7 +2135,7 @@ public sealed class LibraryViewModel : ViewModelBase
         string? V(string key) => changed.FirstOrDefault(f => f.Key == key)?.Value.Trim();
 
         var summary = string.Join("、", changed.Select(f => $"{f.Label}: {(string.IsNullOrWhiteSpace(f.Value) ? "（空欄）" : f.Value.Trim())}"));
-        if (!Dialogs.Confirm(
+        if ((_prefs?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm(
                 $"{_editTargets.Count:N0} 曲のタグを書き換えます。\n\n{summary}\n\n" +
                 "書き換え前のタグは保存されるため、「タグ変更を元に戻す」から復元できます。続けますか？",
                 "タグの書き換え"))
@@ -1564,6 +2148,7 @@ public sealed class LibraryViewModel : ViewModelBase
             Lyricist = V("Lyricist"), Label = V("Label"), CatalogNumber = V("CatalogNumber"),
         };
         var targets = _editTargets.Select(t => (t.Asset, t.CurrentPath, patch)).ToList();
+        var editedPaths = targets.Select(t => t.CurrentPath).ToList();
 
         IsSavingTags = true;
         try
@@ -1574,7 +2159,7 @@ public sealed class LibraryViewModel : ViewModelBase
             if (res.FailedTracks > 0)
                 Dialogs.Error(string.Join("\n", res.Messages.Take(15)), "一部のタグを書き換えられませんでした");
             await ReloadAsync();
-            if (_afterTagsSaved != null) await _afterTagsSaved();
+            if (_afterTagsSaved != null) await _afterTagsSaved(editedPaths);
         }
         catch (Exception ex)
         {

@@ -50,11 +50,18 @@ public sealed class DevicePresence
 {
     public static readonly DevicePresence Empty = new([]);
 
-    public DevicePresence(IReadOnlyList<DeviceTrackFile> matches, int? albumTransferredTracks = null, int? albumTotalTracks = null)
+    public DevicePresence(
+        IReadOnlyList<DeviceTrackFile> matches,
+        int? albumTransferredTracks = null,
+        int? albumTotalTracks = null,
+        IReadOnlyList<DeviceTrackFile>? outdatedMatches = null,
+        int albumNeedsUpdateTracks = 0)
     {
         Matches = matches;
+        OutdatedMatches = outdatedMatches ?? [];
         AlbumTransferredTracks = albumTransferredTracks;
         AlbumTotalTracks = albumTotalTracks;
+        AlbumNeedsUpdateTracks = albumNeedsUpdateTracks;
         StorageIds = matches.Select(m => m.StorageId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         StorageLabels = matches
             .OrderBy(m => m.StorageKind == DeviceStorageKind.Internal ? 0 : 1)
@@ -65,12 +72,15 @@ public sealed class DevicePresence
     }
 
     public IReadOnlyList<DeviceTrackFile> Matches { get; }
+    public IReadOnlyList<DeviceTrackFile> OutdatedMatches { get; }
     public IReadOnlyList<string> StorageIds { get; }
     public IReadOnlyList<string> StorageLabels { get; }
     public int? AlbumTransferredTracks { get; }
     public int? AlbumTotalTracks { get; }
+    public int AlbumNeedsUpdateTracks { get; }
 
     public bool IsTransferred => Matches.Count > 0;
+    public bool NeedsUpdate => OutdatedMatches.Count > 0 || AlbumNeedsUpdateTracks > 0;
     public bool IsPartiallyTransferred => AlbumTotalTracks is > 0 && AlbumTransferredTracks is > 0 && AlbumTransferredTracks < AlbumTotalTracks;
     public bool IsDuplicatedAcrossStorages => AlbumTotalTracks.HasValue ? _hasTrackDuplicatedAcrossStorages : StorageIds.Count > 1;
     private bool _hasTrackDuplicatedAcrossStorages;
@@ -79,42 +89,55 @@ public sealed class DevicePresence
 
     public DeviceSyncStatus SyncStatus =>
         Matches.Count == 0 ? DeviceSyncStatus.NotTransferred
+        : NeedsUpdate ? DeviceSyncStatus.NeedsUpdate
         : IsDuplicatedAcrossStorages ? DeviceSyncStatus.DuplicatedAcrossStorages
         : DeviceSyncStatus.Transferred;
 
-    /// <summary>バッジ表示用の簡潔な文字列（例: "内蔵", "microSD", "内蔵 + microSD", "一部 3/10 · 内蔵"）</summary>
+    /// <summary>バッジ表示用の簡潔な文字列（例: "内蔵", "microSD", "タグ更新 · microSD", "一部 3/10 · 内蔵"）</summary>
     public string BadgeText => StorageLabels.Count == 0
         ? string.Empty
-        : IsPartiallyTransferred
-            ? $"{AlbumTransferredTracks}/{AlbumTotalTracks} · {string.Join(" + ", StorageLabels)}"
-            : string.Join(" + ", StorageLabels);
+        : NeedsUpdate
+            ? (AlbumTotalTracks is > 0 && AlbumNeedsUpdateTracks < AlbumTotalTracks
+                ? $"タグ更新 {AlbumNeedsUpdateTracks}/{AlbumTotalTracks} · {string.Join(" + ", StorageLabels)}"
+                : $"タグ更新 · {string.Join(" + ", StorageLabels)}")
+            : IsPartiallyTransferred
+                ? $"{AlbumTransferredTracks}/{AlbumTotalTracks} · {string.Join(" + ", StorageLabels)}"
+                : string.Join(" + ", StorageLabels);
 
     /// <summary>詳細表示用の文字列</summary>
     public string DetailText => StorageLabels.Count == 0
         ? "未転送"
-        : IsPartiallyTransferred
-            ? $"一部転送済み（{AlbumTransferredTracks:N0}/{AlbumTotalTracks:N0} 曲 · {string.Join(", ", StorageLabels)}）"
-            : IsDuplicatedAcrossStorages
-                ? $"複数ストレージに重複（{string.Join(", ", StorageLabels)}）"
-                : AlbumTotalTracks is > 0
-                    ? $"全 {AlbumTotalTracks:N0} 曲転送済み（{string.Join(", ", StorageLabels)}）"
-                    : $"転送済み（{string.Join(", ", StorageLabels)}）";
+        : NeedsUpdate
+            ? (AlbumTotalTracks is > 0
+                ? $"タグ更新あり・要同期（{AlbumNeedsUpdateTracks:N0} 曲 · {string.Join(", ", StorageLabels)}）"
+                : $"タグ更新あり・要同期（{string.Join(", ", StorageLabels)}）")
+            : IsPartiallyTransferred
+                ? $"一部転送済み（{AlbumTransferredTracks:N0}/{AlbumTotalTracks:N0} 曲 · {string.Join(", ", StorageLabels)}）"
+                : IsDuplicatedAcrossStorages
+                    ? $"複数ストレージに重複（{string.Join(", ", StorageLabels)}）"
+                    : AlbumTotalTracks is > 0
+                        ? $"全 {AlbumTotalTracks:N0} 曲転送済み（{string.Join(", ", StorageLabels)}）"
+                        : $"転送済み（{string.Join(", ", StorageLabels)}）";
 
     /// <summary>アルバム内の複数曲の DevicePresence を 1 つに集約する</summary>
     public static DevicePresence Aggregate(IReadOnlyList<DevicePresence> trackPresences)
     {
         if (trackPresences.Count == 0) return Empty;
         int transferredTracks = 0;
+        int needsUpdateTracks = 0;
         bool anyDuplicated = false;
         var allMatches = new List<DeviceTrackFile>();
+        var allOutdated = new List<DeviceTrackFile>();
         foreach (var p in trackPresences)
         {
             if (p.IsTransferred) transferredTracks++;
+            if (p.NeedsUpdate) needsUpdateTracks++;
             if (p.IsDuplicatedAcrossStorages) anyDuplicated = true;
             allMatches.AddRange(p.Matches);
+            allOutdated.AddRange(p.OutdatedMatches);
         }
         if (transferredTracks == 0) return Empty;
-        return new DevicePresence(allMatches, transferredTracks, trackPresences.Count)
+        return new DevicePresence(allMatches, transferredTracks, trackPresences.Count, allOutdated, needsUpdateTracks)
         {
             _hasTrackDuplicatedAcrossStorages = anyDuplicated,
         };
@@ -145,6 +168,7 @@ public sealed record PlayerComparisonItem(
     {
         DeviceSyncStatus.NotTransferred           => "未転送",
         DeviceSyncStatus.DeviceOnly               => $"{DeviceOnlyFile?.StorageLabel ?? "プレイヤー"}のみ",
+        DeviceSyncStatus.NeedsUpdate              => Presence.BadgeText,
         DeviceSyncStatus.DuplicatedAcrossStorages => Presence.BadgeText,
         DeviceSyncStatus.Transferred              => Presence.BadgeText,
         _ => "",
@@ -168,6 +192,7 @@ public sealed class PlayerComparisonSummary
 {
     public IReadOnlyList<DeviceStorageInfo> ScannedStorages { get; init; } = [];
     public IReadOnlyDictionary<string, int> TrackCountByStorage { get; init; } = new Dictionary<string, int>();
+    public IReadOnlyList<DeviceTrackFile> AllDeviceFiles { get; init; } = [];
     public IReadOnlyList<PlayerComparisonItem> Items { get; init; } = [];
 
     /// <summary>PC ライブラリ上の現在パス → 転送状態（ライブラリタブのハイライト用）</summary>
@@ -180,6 +205,7 @@ public sealed class PlayerComparisonSummary
 
     public int TotalLibraryTracks { get; init; }
     public int TransferredCount { get; init; }
+    public int NeedsUpdateCount { get; init; }
     public int NotTransferredCount { get; init; }
     public int DuplicatedAcrossStoragesCount { get; init; }
     public int DeviceOnlyCount { get; init; }

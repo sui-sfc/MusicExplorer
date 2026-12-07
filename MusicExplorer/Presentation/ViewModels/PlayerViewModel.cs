@@ -65,6 +65,38 @@ public sealed class DeviceStorageItemViewModel : ViewModelBase
     public override string ToString() => FullLabel;
 }
 
+/// <summary>プレイヤー転送キューのジョブ種別</summary>
+public enum TransferJobKind
+{
+    ToStorage,
+    AutoSplit,
+    TagUpdateSync,
+}
+
+/// <summary>プレイヤー転送キューに積まれる 1 ジョブ（転送中の追加予約対応）</summary>
+public sealed class QueuedTransferJob
+{
+    public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
+    public TransferJobKind Kind { get; init; }
+    public DeviceStorageItemViewModel? TargetStorage { get; init; }
+    public List<LibraryTrack> Tracks { get; init; } = [];
+    public List<(LibraryTrack Track, IReadOnlyList<DeviceTrackFile> OutdatedTargets)> SyncItems { get; init; } = [];
+    public string Description { get; init; } = string.Empty;
+    public long TotalBytes { get; init; }
+
+    public int TrackCount => Kind == TransferJobKind.TagUpdateSync ? SyncItems.Count : Tracks.Count;
+    public string KindLabel => Kind switch
+    {
+        TransferJobKind.AutoSplit     => "自動振り分け",
+        TransferJobKind.TagUpdateSync => "タグ更新同期",
+        _ => TargetStorage?.DisplayLabel ?? "プレイヤー",
+    };
+
+    public string SummaryText => string.IsNullOrWhiteSpace(Description)
+        ? $"{KindLabel}: {TrackCount:N0} 曲 ({FileSizeConverter.Format(TotalBytes)})"
+        : $"{KindLabel} ← {Description} ({TrackCount:N0} 曲 / {FileSizeConverter.Format(TotalBytes)})";
+}
+
 /// <summary>「プレイヤー」タブの比較一覧の 1 行</summary>
 public sealed class PlayerComparisonRowViewModel : ViewModelBase
 {
@@ -84,6 +116,7 @@ public sealed class PlayerComparisonRowViewModel : ViewModelBase
     public string StatusDisplay => Item.SyncStatus switch
     {
         DeviceSyncStatus.Transferred              => $"転送済み ({Item.Presence.BadgeText})",
+        DeviceSyncStatus.NeedsUpdate              => $"タグ更新あり ({Item.Presence.BadgeText})",
         DeviceSyncStatus.DuplicatedAcrossStorages => $"複数重複 ({Item.Presence.BadgeText})",
         DeviceSyncStatus.DeviceOnly               => $"プレイヤーのみ ({Item.DeviceOnlyFile?.StorageLabel ?? ""})",
         _ => "未転送",
@@ -105,7 +138,8 @@ public sealed class PlayerComparisonRowViewModel : ViewModelBase
     {
         bool ok = filter switch
         {
-            "転送済み（どこかにあり）" => SyncStatus is DeviceSyncStatus.Transferred or DeviceSyncStatus.DuplicatedAcrossStorages,
+            "転送済み（どこかにあり）" => SyncStatus is DeviceSyncStatus.Transferred or DeviceSyncStatus.NeedsUpdate or DeviceSyncStatus.DuplicatedAcrossStorages,
+            "タグ更新あり（要同期）"     => SyncStatus == DeviceSyncStatus.NeedsUpdate,
             "未転送"                     => SyncStatus == DeviceSyncStatus.NotTransferred,
             "内蔵にある"                 => IsOnInternal,
             "microSD にある"             => IsOnMicroSd,
@@ -125,7 +159,7 @@ public sealed class PlayerComparisonRowViewModel : ViewModelBase
     }
 }
 
-/// <summary>「プレイヤー」タブ全体の ViewModel（複数ストレージ検出・転送状況比較・内蔵からのコピー・PCからの転送）</summary>
+/// <summary>「プレイヤー」タブ全体の ViewModel（複数ストレージ検出・転送状況比較・内蔵からのコピー・PCからの転送・キュー追加・タグ同期）</summary>
 public sealed class PlayerViewModel : ViewModelBase
 {
     private readonly IDeviceProvider _deviceProvider;
@@ -141,6 +175,11 @@ public sealed class PlayerViewModel : ViewModelBase
     private readonly Func<bool>? _canStartExclusive;
 
     private int _busyCount;
+    private bool _isTransferring;
+    private bool _isProcessingTransferQueue;
+    private QueuedTransferJob? _currentTransferJob;
+    private readonly HashSet<string> _recentlyEditedPaths = new(PathUtil.Comparer);
+
     private string _statusText = "オーディオプレイヤーを USB 接続するか、内蔵 / microSD フォルダを追加して「スキャンして比較」を押してください。";
     private string _pullDirectory = string.Empty;
     private bool _copyCompanions = true;
@@ -156,7 +195,7 @@ public sealed class PlayerViewModel : ViewModelBase
     private string _filter = "すべて";
     private string _search = string.Empty;
 
-    private int _totalLibraryTracks, _transferredCount, _notTransferredCount, _duplicatedCount, _deviceOnlyCount;
+    private int _totalLibraryTracks, _transferredCount, _needsUpdateCount, _notTransferredCount, _duplicatedCount, _deviceOnlyCount;
     private bool _hasComparison;
     private PlayerComparisonSummary? _lastSummary;
     private CancellationTokenSource? _cts;
@@ -213,9 +252,12 @@ public sealed class PlayerViewModel : ViewModelBase
         MoveFromStorageToPcCommand  = new AsyncRelayCommand(() => TransferFromStorageToPcAsync(moveSource: true),  () => !IsBusy && PullSourceStorage != null && HasComparison);
         CopyBetweenStoragesCommand  = new AsyncRelayCommand(() => TransferBetweenStoragesAsync(moveSource: false), () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
         MoveBetweenStoragesCommand  = new AsyncRelayCommand(() => TransferBetweenStoragesAsync(moveSource: true),  () => !IsBusy && PullSourceStorage != null && TransferTargetStorage != null && PullSourceStorage.Id != TransferTargetStorage.Id && HasComparison);
-        TransferToPlayerCommand     = new AsyncRelayCommand(TransferToPlayerAsync, () => !IsBusy && TransferTargetStorage != null && HasComparison);
-        AutoSplitTransferCommand    = new AsyncRelayCommand(AutoSplitTransferAsync, () => !IsBusy && Storages.Count(s => s.IsIncluded) >= 2 && HasComparison);
+        TransferToPlayerCommand     = new AsyncRelayCommand(TransferToPlayerAsync, () => CanEnqueueTransfer && TransferTargetStorage != null && HasComparison);
+        AutoSplitTransferCommand    = new AsyncRelayCommand(AutoSplitTransferAsync, () => CanEnqueueTransfer && Storages.Count(s => s.IsIncluded) >= 2 && HasComparison);
+        SyncUpdatedTracksCommand    = new AsyncRelayCommand(SyncUpdatedTracksAsync, () => CanEnqueueTransfer && HasNeedsUpdateTracks);
         TransferPlaylistCommand     = new AsyncRelayCommand(TransferPlaylistAsync, () => !IsBusy && TransferTargetStorage != null);
+        ClearTransferQueueCommand   = new RelayCommand(ClearTransferQueue, () => TransferQueue.Count > 0);
+        RemoveQueuedJobCommand      = new RelayCommand(RemoveQueuedJob, p => p is QueuedTransferJob);
         SelectAllVisibleCommand     = new RelayCommand(() => { foreach (PlayerComparisonRowViewModel r in RowsView) r.IsSelected = true; OnPropertyChanged(nameof(TransferCapacitySummary)); });
         ClearSelectionCommand       = new RelayCommand(() => { foreach (var r in Rows) r.IsSelected = false; OnPropertyChanged(nameof(TransferCapacitySummary)); });
         OpenRowFileCommand          = new RelayCommand(p => { if (p is PlayerComparisonRowViewModel r && File.Exists(r.LocationPath)) Shell.OpenWithDefaultApp(r.LocationPath); });
@@ -223,6 +265,7 @@ public sealed class PlayerViewModel : ViewModelBase
     }
 
     public ObservableCollection<DeviceStorageItemViewModel> Storages { get; } = [];
+    public ObservableCollection<QueuedTransferJob> TransferQueue { get; } = [];
     public RangeObservableCollection<PlayerComparisonRowViewModel> Rows { get; } = [];
     public ICollectionView RowsView { get; }
 
@@ -230,6 +273,7 @@ public sealed class PlayerViewModel : ViewModelBase
     [
         "すべて",
         "転送済み（どこかにあり）",
+        "タグ更新あり（要同期）",
         "未転送",
         "内蔵にある",
         "microSD にある",
@@ -258,7 +302,10 @@ public sealed class PlayerViewModel : ViewModelBase
     public ICommand MoveBetweenStoragesCommand { get; }
     public ICommand TransferToPlayerCommand { get; }
     public ICommand AutoSplitTransferCommand { get; }
+    public ICommand SyncUpdatedTracksCommand { get; }
     public ICommand TransferPlaylistCommand { get; }
+    public ICommand ClearTransferQueueCommand { get; }
+    public ICommand RemoveQueuedJobCommand { get; }
     public ICommand SelectAllVisibleCommand { get; }
     public ICommand ClearSelectionCommand { get; }
     public ICommand OpenRowFileCommand { get; }
@@ -268,16 +315,69 @@ public sealed class PlayerViewModel : ViewModelBase
 
     public bool IsBusy => _busyCount > 0;
     public bool IsIdle => !IsBusy;
+    public bool IsTransferring
+    {
+        get => _isTransferring;
+        private set
+        {
+            if (SetField(ref _isTransferring, value))
+            {
+                OnPropertiesChanged(nameof(CanEnqueueTransfer), nameof(ShowTransferQueueBar));
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+    }
+    /// <summary>新規転送または実行中転送の末尾へのキュー追加が可能かどうか</summary>
+    public bool CanEnqueueTransfer => !IsBusy || IsTransferring;
+    public bool HasQueuedTransfers => TransferQueue.Count > 0;
+    public bool ShowTransferQueueBar => IsTransferring || TransferQueue.Count > 0;
+    public int QueuedJobCount => TransferQueue.Count;
+    public int QueuedTrackCount => TransferQueue.Sum(j => j.TrackCount);
+    public string CurrentTransferJobText => _currentTransferJob?.SummaryText ?? string.Empty;
+    public string TransferQueueSummary => TransferQueue.Count == 0
+        ? (IsTransferring ? "待機キューなし（追加で転送すると後ろに繋がります）" : string.Empty)
+        : $"待機キュー {TransferQueue.Count:N0} 件（計 {QueuedTrackCount:N0} 曲）";
+
     public bool HasStorages => Storages.Count > 0;
     public bool HasMultipleStorages => Storages.Count >= 2;
     public bool HasComparison { get => _hasComparison; private set { if (SetField(ref _hasComparison, value)) { OnPropertyChanged(nameof(TransferCapacitySummary)); CommandManager.InvalidateRequerySuggested(); } } }
     public PlayerComparisonSummary? LastSummary => _lastSummary;
 
+    private void NotifyQueueChanged()
+    {
+        OnPropertiesChanged(
+            nameof(HasQueuedTransfers),
+            nameof(ShowTransferQueueBar),
+            nameof(QueuedJobCount),
+            nameof(QueuedTrackCount),
+            nameof(CurrentTransferJobText),
+            nameof(TransferQueueSummary));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void ClearTransferQueue()
+    {
+        if (TransferQueue.Count == 0) return;
+        int cleared = TransferQueue.Count;
+        TransferQueue.Clear();
+        NotifyQueueChanged();
+        StatusText = $"待機中の転送キュー {cleared:N0} 件を取り消しました（現在転送中のジョブは継続します）。";
+    }
+
+    private void RemoveQueuedJob(object? param)
+    {
+        if (param is QueuedTransferJob job && TransferQueue.Remove(job))
+        {
+            NotifyQueueChanged();
+            StatusText = $"待機キューから除外しました: {job.SummaryText}";
+        }
+    }
+
     private void BeginBusy()
     {
         if (++_busyCount == 1)
         {
-            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle));
+            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle), nameof(CanEnqueueTransfer));
             BusyChanged?.Invoke(this, EventArgs.Empty);
             CommandManager.InvalidateRequerySuggested();
         }
@@ -288,13 +388,21 @@ public sealed class PlayerViewModel : ViewModelBase
         if (_busyCount > 0 && --_busyCount == 0)
         {
             _reportActivity?.Invoke(null, 0, 0, false);
-            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle));
+            OnPropertiesChanged(nameof(IsBusy), nameof(IsIdle), nameof(CanEnqueueTransfer));
             BusyChanged?.Invoke(this, EventArgs.Empty);
             CommandManager.InvalidateRequerySuggested();
         }
     }
 
-    public void Stop() => _cts?.Cancel();
+    public void Stop()
+    {
+        if (TransferQueue.Count > 0)
+        {
+            TransferQueue.Clear();
+            NotifyQueueChanged();
+        }
+        _cts?.Cancel();
+    }
 
     private CancellationTokenSource ReplaceCts()
     {
@@ -387,6 +495,22 @@ public sealed class PlayerViewModel : ViewModelBase
 
     public int TotalLibraryTracks  { get => _totalLibraryTracks;  private set => SetField(ref _totalLibraryTracks, value); }
     public int TransferredCount    { get => _transferredCount;    private set => SetField(ref _transferredCount, value); }
+    public int NeedsUpdateCount
+    {
+        get => _needsUpdateCount;
+        private set
+        {
+            if (SetField(ref _needsUpdateCount, value))
+            {
+                OnPropertiesChanged(nameof(HasNeedsUpdateTracks), nameof(SyncUpdatedButtonText), nameof(ConnectedSummaryText));
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+    }
+    public bool HasNeedsUpdateTracks => _needsUpdateCount > 0;
+    public string SyncUpdatedButtonText => _needsUpdateCount > 0
+        ? $"タグ更新を同期 ({_needsUpdateCount:N0} 曲)"
+        : "タグ更新を同期";
     public int NotTransferredCount { get => _notTransferredCount; private set => SetField(ref _notTransferredCount, value); }
     public int DuplicatedCount     { get => _duplicatedCount;     private set => SetField(ref _duplicatedCount, value); }
     public int DeviceOnlyCount     { get => _deviceOnlyCount;     private set => SetField(ref _deviceOnlyCount, value); }
@@ -394,7 +518,7 @@ public sealed class PlayerViewModel : ViewModelBase
     public string ConnectedSummaryText => Storages.Count == 0
         ? "DAP 未接続"
         : HasComparison
-            ? $"DAP 照合済 ({Storages.Count} ストレージ · 転送済 {TransferredCount:N0} 曲)"
+            ? $"DAP 照合済 ({Storages.Count} ストレージ · 転送済 {TransferredCount:N0} 曲{(NeedsUpdateCount > 0 ? $" · タグ更新 {NeedsUpdateCount:N0} 曲" : "")})"
             : $"DAP 接続中 ({Storages.Count} ストレージ)";
 
     public async Task RefreshDevicesAsync(bool notify = false, bool autoScanIfConnected = false)
@@ -441,7 +565,7 @@ public sealed class PlayerViewModel : ViewModelBase
                     _lastSummary = null;
                     HasComparison = false;
                     Rows.Clear();
-                    TotalLibraryTracks = TransferredCount = NotTransferredCount = DuplicatedCount = DeviceOnlyCount = 0;
+                    TotalLibraryTracks = TransferredCount = NeedsUpdateCount = NotTransferredCount = DuplicatedCount = DeviceOnlyCount = 0;
                     OnPropertyChanged(nameof(ConnectedSummaryText));
                     ComparisonUpdated?.Invoke(this, null);
                 }
@@ -502,6 +626,78 @@ public sealed class PlayerViewModel : ViewModelBase
         await RefreshDevicesAsync(notify: false, autoScanIfConnected: true);
     }
 
+    /// <summary>
+    /// PC 側でタグが編集された直後に呼び出す。前回スキャン済みのプレイヤー情報があれば
+    /// USB/MTP を再スキャンせず即座に「タグ更新あり（要同期）」バッジを再計算する。
+    /// </summary>
+    public async Task RefreshComparisonAfterTagEditAsync(IEnumerable<string>? editedPaths = null)
+    {
+        if (editedPaths != null)
+        {
+            foreach (var p in editedPaths)
+            {
+                if (!string.IsNullOrWhiteSpace(p))
+                    _recentlyEditedPaths.Add(p);
+            }
+        }
+
+        if (!HasComparison || _lastSummary == null || IsBusy) return;
+        try
+        {
+            var libTracks = await _libraryService.LoadAsync();
+            var existingLib = libTracks.Where(t => t.Exists && t.Asset.Status != AssetStatus.Duplicate).ToList();
+            var previous = _lastSummary;
+            var libraryRoot = _getLibraryRoot();
+            var editedSnapshot = SnapshotRecentlyEditedPaths();
+            // 全曲のファイル情報を読み直すので、UI を固めないようバックグラウンドで再照合する
+            var recomputed = await Task.Run(() => PlayerSyncService.RecompareFromCache(
+                existingLib,
+                previous,
+                libraryRoot,
+                editedSnapshot));
+            if (IsBusy || !ReferenceEquals(previous, _lastSummary)) return; // 途中で再スキャン等が始まった場合は古い結果を反映しない
+            ApplyComparisonSummary(recomputed, updateStatusText: false);
+            if (recomputed.NeedsUpdateCount > 0)
+                StatusText = $"タグ更新を検出: プレイヤー上の {recomputed.NeedsUpdateCount:N0} 曲が要同期になりました（「タグ更新を同期」で反映できます）。";
+        }
+        catch { }
+    }
+
+    /// <summary>バックグラウンドの照合に渡す用のコピー（照合中に UI スレッドから追加されても壊れないように）</summary>
+    private IReadOnlySet<string> SnapshotRecentlyEditedPaths() => new HashSet<string>(_recentlyEditedPaths, PathUtil.Comparer);
+
+    private void ApplyComparisonSummary(PlayerComparisonSummary summary, bool updateStatusText)
+    {
+        _lastSummary = summary;
+        foreach (var st in Storages)
+        {
+            st.ScannedTrackCount = summary.TrackCountByStorage.TryGetValue(st.Id, out var c) ? c : null;
+        }
+
+        TotalLibraryTracks  = summary.TotalLibraryTracks;
+        TransferredCount    = summary.TransferredCount;
+        NeedsUpdateCount    = summary.NeedsUpdateCount;
+        NotTransferredCount = summary.NotTransferredCount;
+        DuplicatedCount     = summary.DuplicatedAcrossStoragesCount;
+        DeviceOnlyCount     = summary.DeviceOnlyCount;
+        HasComparison       = true;
+
+        Rows.ReplaceAll(summary.Items.Select(i => new PlayerComparisonRowViewModel(i)));
+        RowsView.Refresh();
+        OnPropertiesChanged(nameof(VisibleCountText), nameof(ConnectedSummaryText), nameof(TransferCapacitySummary));
+
+        if (updateStatusText)
+        {
+            StatusText = $"比較完了: ライブラリ {summary.TotalLibraryTracks:N0} 曲中 転送済み {summary.TransferredCount:N0} 曲"
+                + (summary.NeedsUpdateCount > 0 ? $"（うちタグ更新あり {summary.NeedsUpdateCount:N0} 曲）" : "")
+                + $" / 未転送 {summary.NotTransferredCount:N0} 曲"
+                + (summary.DuplicatedAcrossStoragesCount > 0 ? $" / 複数ストレージ重複 {summary.DuplicatedAcrossStoragesCount:N0} 曲" : "")
+                + (summary.DeviceOnlyCount > 0 ? $" / プレイヤーのみ {summary.DeviceOnlyCount:N0} 曲" : "");
+        }
+
+        ComparisonUpdated?.Invoke(this, summary);
+    }
+
     public Task ScanAndCompareAsync() => ScanAndCompareAsync(silentOnError: false);
 
     public async Task ScanAndCompareAsync(bool silentOnError)
@@ -534,30 +730,10 @@ public sealed class PlayerViewModel : ViewModelBase
                 selected.Select(s => s.Storage).ToList(),
                 _getLibraryRoot(),
                 progress,
-                cts.Token);
+                cts.Token,
+                SnapshotRecentlyEditedPaths());
 
-            _lastSummary = summary;
-            foreach (var st in Storages)
-            {
-                st.ScannedTrackCount = summary.TrackCountByStorage.TryGetValue(st.Id, out var c) ? c : null;
-            }
-
-            TotalLibraryTracks  = summary.TotalLibraryTracks;
-            TransferredCount    = summary.TransferredCount;
-            NotTransferredCount = summary.NotTransferredCount;
-            DuplicatedCount     = summary.DuplicatedAcrossStoragesCount;
-            DeviceOnlyCount     = summary.DeviceOnlyCount;
-            HasComparison       = true;
-
-            Rows.ReplaceAll(summary.Items.Select(i => new PlayerComparisonRowViewModel(i)));
-            RowsView.Refresh();
-            OnPropertiesChanged(nameof(VisibleCountText), nameof(ConnectedSummaryText));
-
-            StatusText = $"比較完了: ライブラリ {summary.TotalLibraryTracks:N0} 曲中 転送済み {summary.TransferredCount:N0} 曲 / 未転送 {summary.NotTransferredCount:N0} 曲"
-                + (summary.DuplicatedAcrossStoragesCount > 0 ? $" / 複数ストレージ重複 {summary.DuplicatedAcrossStoragesCount:N0} 曲" : "")
-                + (summary.DeviceOnlyCount > 0 ? $" / プレイヤーのみ {summary.DeviceOnlyCount:N0} 曲" : "");
-
-            ComparisonUpdated?.Invoke(this, summary);
+            ApplyComparisonSummary(summary, updateStatusText: true);
         }
         catch (OperationCanceledException)
         {
@@ -595,13 +771,18 @@ public sealed class PlayerViewModel : ViewModelBase
             return;
         }
 
-        var warningNote = moveSource
-            ? "\n※転送後にプレイヤー側の元ファイルは削除されます（自己責任）。" + (FastDirectMove ? "\n※高速モード（検証省略）が有効です。" : "")
-            : "\n※既存ファイルは上書きしません。";
-        if (!Dialogs.Confirm(
-            $"{PullSourceStorage.DeviceName}（{PullSourceStorage.StorageName}）から {tracks.Count:N0} 曲を PC へ{verb}しますか？\n\n保存先: {PullDirectory}{warningNote}",
-            $"ストレージからの{verb}確認", warning: moveSource))
-            return;
+        // 移動はコピー元（プレイヤー側）のファイルを削除するため、設定に関係なく必ず確認する
+        bool shouldConfirm = moveSource || _preferences.ConfirmBeforePlayerPull;
+        if (shouldConfirm)
+        {
+            var warningNote = moveSource
+                ? "\n※転送後にプレイヤー側の元ファイルは削除されます（自己責任）。" + (FastDirectMove ? "\n※高速モード（検証省略）が有効です。" : "")
+                : "\n※既存ファイルは上書きしません。";
+            if (!Dialogs.Confirm(
+                $"{PullSourceStorage.DeviceName}（{PullSourceStorage.StorageName}）から {tracks.Count:N0} 曲を PC へ{verb}しますか？\n\n保存先: {PullDirectory}{warningNote}",
+                $"ストレージからの{verb}確認", warning: moveSource))
+                return;
+        }
 
         BeginBusy();
         var cts = ReplaceCts();
@@ -631,7 +812,8 @@ public sealed class PlayerViewModel : ViewModelBase
             if (SetInputAfterPull && res.CopiedTracks > 0)
                 _setInputDirectory(PullDirectory.Trim());
 
-            Dialogs.Info(StatusText, $"{verb}完了");
+            if (_preferences.NotifyOnPlayerTransferComplete)
+                Dialogs.Info(StatusText, $"{verb}完了");
         }
         catch (OperationCanceledException)
         {
@@ -662,13 +844,18 @@ public sealed class PlayerViewModel : ViewModelBase
             return;
         }
 
-        var warningNote = moveSource
-            ? "\n※転送後にコピー元ストレージのファイルは削除されます（自己責任）。" + (FastDirectMove ? "\n※高速モード（検証省略）が有効です。" : "")
-            : "（既存ファイルは上書きしません）";
-        if (!Dialogs.Confirm(
-            $"{PullSourceStorage.FullLabel}\n  ↓\n{TransferTargetStorage.FullLabel}\n\n{tracks.Count:N0} 曲を{verb}しますか？{warningNote}",
-            $"ストレージ間{verb}の確認", warning: moveSource))
-            return;
+        // 移動はコピー元（プレイヤー側）のファイルを削除するため、設定に関係なく必ず確認する
+        bool shouldConfirm = moveSource || _preferences.ConfirmBeforePlayerPull;
+        if (shouldConfirm)
+        {
+            var warningNote = moveSource
+                ? "\n※転送後にコピー元ストレージのファイルは削除されます（自己責任）。" + (FastDirectMove ? "\n※高速モード（検証省略）が有効です。" : "")
+                : "（既存ファイルは上書きしません）";
+            if (!Dialogs.Confirm(
+                $"{PullSourceStorage.FullLabel}\n  ↓\n{TransferTargetStorage.FullLabel}\n\n{tracks.Count:N0} 曲を{verb}しますか？{warningNote}",
+                $"ストレージ間{verb}の確認", warning: moveSource))
+                return;
+        }
 
         BeginBusy();
         var cts = ReplaceCts();
@@ -693,7 +880,8 @@ public sealed class PlayerViewModel : ViewModelBase
 
             _appendLogs(res.Log);
             StatusText = $"ストレージ間{verb}完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
-            Dialogs.Info(StatusText, $"{verb}完了");
+            if (_preferences.NotifyOnPlayerTransferComplete)
+                Dialogs.Info(StatusText, $"{verb}完了");
         }
         catch (OperationCanceledException)
         {
@@ -729,18 +917,61 @@ public sealed class PlayerViewModel : ViewModelBase
         return ApplyTransferExclusionFilters(raw);
     }
 
-    /// <summary>ライブラリ画面（右クリック等）から指定アルバム・曲を指定ストレージへ直接転送する</summary>
+    /// <summary>ライブラリ画面（右クリック等）から指定アルバム・曲を指定ストレージへ直接転送（転送中なら後ろにキュー追加）</summary>
     public Task TransferTracksToStorageAsync(
         IReadOnlyList<LibraryTrack> rawTracks,
         DeviceStorageItemViewModel targetStorage,
         string? sourceDescription = null) =>
         ExecuteTransferToStorageAsync(ApplyTransferExclusionFilters(rawTracks), targetStorage, sourceDescription);
 
-    /// <summary>ライブラリ画面（右クリック等）から指定アルバム・曲を複数ストレージへ空き容量で自動振り分け転送する</summary>
+    /// <summary>ライブラリ画面（右クリック等）から指定アルバム・曲を複数ストレージへ空き容量で自動振り分け転送（転送中なら後ろにキュー追加）</summary>
     public Task AutoSplitTransferTracksAsync(
         IReadOnlyList<LibraryTrack> rawTracks,
         string? sourceDescription = null) =>
         ExecuteAutoSplitTransferAsync(ApplyTransferExclusionFilters(rawTracks), sourceDescription);
+
+    /// <summary>ライブラリ画面から、指定アルバム・曲のうちタグ更新がある曲だけプレイヤーへ同期（転送中なら後ろにキュー追加）</summary>
+    public Task SyncUpdatedTracksForSubsetAsync(
+        IReadOnlyList<LibraryTrack> subset,
+        string? sourceDescription = null)
+    {
+        if (_lastSummary == null)
+        {
+            Dialogs.Info("先にプレイヤーをスキャンして比較してください。");
+            return Task.CompletedTask;
+        }
+
+        var items = new List<(LibraryTrack Track, IReadOnlyList<DeviceTrackFile> OutdatedTargets)>();
+        var seen = new HashSet<string>(PathUtil.Comparer);
+        foreach (var t in subset)
+        {
+            if (!t.Exists || !seen.Add(t.CurrentPath)) continue;
+            var presence = _lastSummary.FindPresence(t.CurrentPath, t.Asset.FileSize);
+            if (presence.OutdatedMatches.Count > 0)
+                items.Add((t, presence.OutdatedMatches));
+        }
+
+        return ExecuteSyncUpdatedTracksAsync(items, sourceDescription);
+    }
+
+    private Task SyncUpdatedTracksAsync()
+    {
+        if (_lastSummary == null) return Task.CompletedTask;
+
+        var checkedOutdated = Rows
+            .Where(r => r.IsSelected && r.SyncStatus == DeviceSyncStatus.NeedsUpdate && r.Item.LibraryTrack != null && r.Item.Presence.OutdatedMatches.Count > 0)
+            .Select(r => (r.Item.LibraryTrack!, r.Item.Presence.OutdatedMatches))
+            .ToList();
+
+        var targets = checkedOutdated.Count > 0
+            ? checkedOutdated
+            : _lastSummary.Items
+                .Where(i => i.SyncStatus == DeviceSyncStatus.NeedsUpdate && i.LibraryTrack != null && i.Presence.OutdatedMatches.Count > 0)
+                .Select(i => (i.LibraryTrack!, i.Presence.OutdatedMatches))
+                .ToList();
+
+        return ExecuteSyncUpdatedTracksAsync(targets, sourceDescription: null);
+    }
 
     private Task TransferToPlayerAsync()
     {
@@ -748,18 +979,18 @@ public sealed class PlayerViewModel : ViewModelBase
         return ExecuteTransferToStorageAsync(ResolveTransferToPlayerTargets(), TransferTargetStorage, null);
     }
 
-    private async Task ExecuteTransferToStorageAsync(
+    private Task ExecuteTransferToStorageAsync(
         List<LibraryTrack> targets,
         DeviceStorageItemViewModel targetStorage,
         string? sourceDescription)
     {
-        if (IsBusy) return;
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
+        if (!CanEnqueueTransfer) return Task.CompletedTask;
+        if (!IsTransferring && _canStartExclusive != null && !_canStartExclusive()) return Task.CompletedTask;
 
         if (targets.Count == 0)
         {
             Dialogs.Info("転送対象の曲がありません（Off Vocal / TV Size 除外設定やファイル存在もご確認ください）。");
-            return;
+            return Task.CompletedTask;
         }
 
         long totalBytes = targets.Sum(t => t.Asset.FileSize);
@@ -768,63 +999,39 @@ public sealed class PlayerViewModel : ViewModelBase
             ? $"\n\n⚠ 注意: 転送合計 ({FileSizeConverter.Format(totalBytes)}) が転送先の空き容量 ({FileSizeConverter.Format(freeBytes)}) を超えています！"
             : "";
 
-        var optParts = new List<string>
+        if (_preferences.ConfirmBeforePlayerTransfer || capWarning.Length > 0)
         {
-            $"歌詞・ジャケ: {(CopyCompanions ? "同梱" : "なし")}",
-        };
-        if (ExcludeOffVocalOnTransfer) optParts.Add("Off Vocal 除外");
-        if (ExcludeTvSizeOnTransfer) optParts.Add("TV Size 除外");
-        if (OptimizeArtworkForDap) optParts.Add($"ジャケ <= {MaxArtworkSizePx}px JPEG最適化");
-
-        var header = string.IsNullOrWhiteSpace(sourceDescription)
-            ? $"{targets.Count:N0} 曲（{FileSizeConverter.Format(totalBytes)}）"
-            : $"「{sourceDescription}」の {targets.Count:N0} 曲（{FileSizeConverter.Format(totalBytes)}）";
-
-        if (!Dialogs.Confirm(
-            $"{header}を {targetStorage.FullLabel} へ転送しますか？\n" +
-            $"（{string.Join(" / ", optParts)}）{capWarning}",
-            "プレイヤーへの転送確認", warning: capWarning.Length > 0))
-            return;
-
-        BeginBusy();
-        var cts = ReplaceCts();
-        bool wasCancelled = false;
-        try
-        {
-            var progress = new Progress<DeviceTransferProgress>(p =>
+            var optParts = new List<string>
             {
-                StatusText = p.Message;
-                _reportActivity?.Invoke(p.Message, p.Done, p.Total, p.Total <= 0);
-            });
-            var res = await _syncService.TransferLibraryToStorageAsync(
-                targets,
-                targetStorage.Storage,
-                _getLibraryRoot(),
-                _getFolderTemplate(),
-                CopyCompanions,
-                _getVerifyCopies(),
-                progress,
-                cts.Token,
-                optimizeArtworkForDap: OptimizeArtworkForDap,
-                maxArtworkSizePx: MaxArtworkSizePx);
+                $"歌詞・ジャケ: {(CopyCompanions ? "同梱" : "なし")}",
+            };
+            if (ExcludeOffVocalOnTransfer) optParts.Add("Off Vocal 除外");
+            if (ExcludeTvSizeOnTransfer) optParts.Add("TV Size 除外");
+            if (OptimizeArtworkForDap) optParts.Add($"ジャケ <= {MaxArtworkSizePx}px JPEG最適化");
 
-            _appendLogs(res.Log);
-            StatusText = $"転送完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
-            Dialogs.Info(StatusText, "転送完了");
-        }
-        catch (OperationCanceledException)
-        {
-            wasCancelled = true;
-            StatusText = "転送を中断しました。";
-        }
-        finally
-        {
-            ReleaseCts();
-            EndBusy();
+            var header = string.IsNullOrWhiteSpace(sourceDescription)
+                ? $"{targets.Count:N0} 曲（{FileSizeConverter.Format(totalBytes)}）"
+                : $"「{sourceDescription}」の {targets.Count:N0} 曲（{FileSizeConverter.Format(totalBytes)}）";
+            var actionPhrase = IsTransferring
+                ? $"現在実行中の転送の後ろ（キュー末尾）に追加して {targetStorage.FullLabel} へ転送しますか？"
+                : $"{targetStorage.FullLabel} へ転送しますか？";
+
+            if (!Dialogs.Confirm(
+                $"{header}を{actionPhrase}\n（{string.Join(" / ", optParts)}）{capWarning}",
+                IsTransferring ? "転送キューへ追加" : "プレイヤーへの転送確認",
+                warning: capWarning.Length > 0))
+                return Task.CompletedTask;
         }
 
-        if (!wasCancelled && Storages.Any(s => s.IsIncluded))
-            await ScanAndCompareAsync();
+        var job = new QueuedTransferJob
+        {
+            Kind = TransferJobKind.ToStorage,
+            TargetStorage = targetStorage,
+            Tracks = targets,
+            Description = sourceDescription ?? string.Empty,
+            TotalBytes = totalBytes,
+        };
+        return EnqueueAndRunTransferJobAsync(job);
     }
 
     private Task AutoSplitTransferAsync()
@@ -833,22 +1040,22 @@ public sealed class PlayerViewModel : ViewModelBase
         return ExecuteAutoSplitTransferAsync(ResolveTransferToPlayerTargets(), null);
     }
 
-    private async Task ExecuteAutoSplitTransferAsync(List<LibraryTrack> targets, string? sourceDescription)
+    private Task ExecuteAutoSplitTransferAsync(List<LibraryTrack> targets, string? sourceDescription)
     {
-        if (IsBusy) return;
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
+        if (!CanEnqueueTransfer) return Task.CompletedTask;
+        if (!IsTransferring && _canStartExclusive != null && !_canStartExclusive()) return Task.CompletedTask;
 
         var activeStorages = Storages.Where(s => s.IsIncluded).Select(s => s.Storage).ToList();
         if (activeStorages.Count < 2)
         {
             Dialogs.Info("自動振り分けには 2 つ以上のストレージ（内蔵 + microSD 等）が必要です。");
-            return;
+            return Task.CompletedTask;
         }
 
         if (targets.Count == 0)
         {
             Dialogs.Info("転送対象の曲がありません。");
-            return;
+            return Task.CompletedTask;
         }
 
         var plan = PlayerSyncService.PlanAutoSplitAcrossStorages(targets, activeStorages);
@@ -857,69 +1064,255 @@ public sealed class PlayerViewModel : ViewModelBase
         if (assignedTotal == 0)
         {
             Dialogs.Error("すべてのストレージで空き容量が不足しているため振り分けできませんでした。");
-            return;
+            return Task.CompletedTask;
         }
-        var lines = plan.Select(p => $"・{p.Storage.Info.DisplayLabel}: {p.Assigned.Count:N0} 曲 ({FileSizeConverter.Format(p.AssignedBytes)})");
-        var overflowNote = overflow > 0 ? $"\n※ 残り {overflow:N0} 曲は空き容量不足のため未割り当てです。" : "";
-        var header = string.IsNullOrWhiteSpace(sourceDescription)
-            ? $"{assignedTotal:N0} 曲"
-            : $"「{sourceDescription}」の {assignedTotal:N0} 曲";
 
-        if (!Dialogs.Confirm(
-            $"空き容量をもとに {header}を複数ストレージへ自動振り分け転送しますか？\n\n{string.Join("\n", lines)}{overflowNote}",
-            "空き容量自動振り分け転送の確認"))
-            return;
+        if (_preferences.ConfirmBeforePlayerTransfer || overflow > 0)
+        {
+            var lines = plan.Select(p => $"・{p.Storage.Info.DisplayLabel}: {p.Assigned.Count:N0} 曲 ({FileSizeConverter.Format(p.AssignedBytes)})");
+            var overflowNote = overflow > 0 ? $"\n※ 残り {overflow:N0} 曲は空き容量不足のため未割り当てです。" : "";
+            var header = string.IsNullOrWhiteSpace(sourceDescription)
+                ? $"{assignedTotal:N0} 曲"
+                : $"「{sourceDescription}」の {assignedTotal:N0} 曲";
+            var actionPhrase = IsTransferring
+                ? "現在実行中の転送の後ろ（キュー末尾）に追加して複数ストレージへ自動振り分け転送しますか？"
+                : "複数ストレージへ自動振り分け転送しますか？";
 
+            if (!Dialogs.Confirm(
+                $"空き容量をもとに {header}を{actionPhrase}\n\n{string.Join("\n", lines)}{overflowNote}",
+                IsTransferring ? "自動振り分けをキューへ追加" : "空き容量自動振り分け転送の確認",
+                warning: overflow > 0))
+                return Task.CompletedTask;
+        }
+
+        var job = new QueuedTransferJob
+        {
+            Kind = TransferJobKind.AutoSplit,
+            Tracks = targets,
+            Description = sourceDescription ?? string.Empty,
+            TotalBytes = targets.Sum(t => t.Asset.FileSize),
+        };
+        return EnqueueAndRunTransferJobAsync(job);
+    }
+
+    private Task ExecuteSyncUpdatedTracksAsync(
+        List<(LibraryTrack Track, IReadOnlyList<DeviceTrackFile> OutdatedTargets)> items,
+        string? sourceDescription)
+    {
+        if (!CanEnqueueTransfer) return Task.CompletedTask;
+        if (!IsTransferring && _canStartExclusive != null && !_canStartExclusive()) return Task.CompletedTask;
+
+        if (items.Count == 0)
+        {
+            Dialogs.Info("タグ更新による同期が必要な曲はありません。");
+            return Task.CompletedTask;
+        }
+
+        int totalFiles = items.Sum(x => x.OutdatedTargets.Count);
+        long totalBytes = items.Sum(x => x.Track.Asset.FileSize);
+
+        // MTP 接続のプレイヤーでは置き換え前のファイルを退避できない（元に戻せない）ため、設定に関係なく必ず警告する
+        var mtpStorageIds = Storages
+            .Where(s => s.Storage.Info.Connection == DeviceConnectionKind.Mtp)
+            .Select(s => s.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int mtpFiles = items.Sum(x => x.OutdatedTargets.Count(t => mtpStorageIds.Contains(t.StorageId)));
+
+        if (_preferences.ConfirmBeforePlayerTagSync || mtpFiles > 0)
+        {
+            var header = string.IsNullOrWhiteSpace(sourceDescription)
+                ? $"タグ更新がある {items.Count:N0} 曲（プレイヤー上 {totalFiles:N0} ファイル / {FileSizeConverter.Format(totalBytes)}）"
+                : $"「{sourceDescription}」のタグ更新がある {items.Count:N0} 曲（{totalFiles:N0} ファイル / {FileSizeConverter.Format(totalBytes)}）";
+            var queueNote = IsTransferring ? "\n※現在実行中の転送の後ろ（キュー末尾）に追加されます。" : "";
+            var backupNote = mtpFiles > 0
+                ? $"\n\n⚠ うち {mtpFiles:N0} ファイルは MTP 接続のため、置き換え前のファイルをプレイヤー上に残せません（元に戻せません）。" +
+                  "\n新しいファイルの書き込みとサイズの確認が済んでから古いファイルを削除します。"
+                : $"\n\n置き換え前のファイルは、プレイヤーのストレージ直下の「{FileSystemDeviceStorage.BackupFolderName}」フォルダへ退避します（不要になったら手動で削除してください）。";
+
+            if (!Dialogs.Confirm(
+                $"{header}をプレイヤー上の既存ファイルへ同期（置換）しますか？\n" +
+                $"（連番ファイルは作らず、新しいファイルを書き込んで確認してから差し替えます）{backupNote}{queueNote}",
+                "タグ更新のプレイヤー同期確認", warning: mtpFiles > 0))
+                return Task.CompletedTask;
+        }
+
+        var job = new QueuedTransferJob
+        {
+            Kind = TransferJobKind.TagUpdateSync,
+            SyncItems = items,
+            Description = sourceDescription ?? string.Empty,
+            TotalBytes = totalBytes,
+        };
+        return EnqueueAndRunTransferJobAsync(job);
+    }
+
+    private Task EnqueueAndRunTransferJobAsync(QueuedTransferJob job)
+    {
+        TransferQueue.Add(job);
+        NotifyQueueChanged();
+
+        if (_isProcessingTransferQueue)
+        {
+            StatusText = $"転送キューの末尾に追加しました（待機 {TransferQueue.Count:N0} 件 / +{QueuedTrackCount:N0} 曲）: {job.SummaryText}";
+            _appendLogs([LogEntry.Info($"転送キューに追加: {job.SummaryText}")]);
+            return Task.CompletedTask;
+        }
+
+        return ProcessTransferQueueAsync();
+    }
+
+    private async Task ProcessTransferQueueAsync()
+    {
+        _isProcessingTransferQueue = true;
+        IsTransferring = true;
         BeginBusy();
         var cts = ReplaceCts();
         bool wasCancelled = false;
-        int totalTracks = 0, totalComp = 0, totalSkip = 0, totalFail = 0;
-        int overallDone = 0;
+        int executedJobs = 0;
+        int totalCopied = 0, totalComp = 0, totalSkip = 0, totalFail = 0;
+        bool ranTagSync = false, ranNormalTransfer = false;
+
         try
         {
-            foreach (var (storage, assigned, _) in plan)
+            while (TransferQueue.Count > 0)
             {
-                if (assigned.Count == 0) continue;
-                int baseDone = overallDone;
-                var progress = new Progress<DeviceTransferProgress>(p =>
+                cts.Token.ThrowIfCancellationRequested();
+                var job = TransferQueue[0];
+                TransferQueue.RemoveAt(0);
+                _currentTransferJob = job;
+                NotifyQueueChanged();
+                executedJobs++;
+
+                string QueueSuffix() => TransferQueue.Count > 0
+                    ? $"（待機 +{TransferQueue.Count:N0} 件 / +{QueuedTrackCount:N0} 曲）"
+                    : string.Empty;
+
+                if (job.Kind == TransferJobKind.ToStorage && job.TargetStorage != null)
                 {
-                    var msg = $"[{storage.Info.StorageName}] {p.Message}";
-                    StatusText = msg;
-                    _reportActivity?.Invoke(msg, baseDone + p.Done, assignedTotal, assignedTotal <= 0);
-                });
-                var res = await _syncService.TransferLibraryToStorageAsync(
-                    assigned,
-                    storage,
-                    _getLibraryRoot(),
-                    _getFolderTemplate(),
-                    CopyCompanions,
-                    _getVerifyCopies(),
-                    progress,
-                    cts.Token,
-                    optimizeArtworkForDap: OptimizeArtworkForDap,
-                    maxArtworkSizePx: MaxArtworkSizePx);
-                _appendLogs(res.Log);
-                totalTracks += res.CopiedTracks;
-                totalComp   += res.CopiedCompanions;
-                totalSkip   += res.Skipped;
-                totalFail   += res.Failed;
-                overallDone += assigned.Count;
+                    ranNormalTransfer = true;
+                    var progress = new Progress<DeviceTransferProgress>(p =>
+                    {
+                        var msg = p.Message + QueueSuffix();
+                        StatusText = msg;
+                        _reportActivity?.Invoke(msg, p.Done, p.Total, p.Total <= 0);
+                    });
+                    var res = await _syncService.TransferLibraryToStorageAsync(
+                        job.Tracks,
+                        job.TargetStorage.Storage,
+                        _getLibraryRoot(),
+                        _getFolderTemplate(),
+                        CopyCompanions,
+                        _getVerifyCopies(),
+                        progress,
+                        cts.Token,
+                        optimizeArtworkForDap: OptimizeArtworkForDap,
+                        maxArtworkSizePx: MaxArtworkSizePx);
+                    _appendLogs(res.Log);
+                    totalCopied += res.CopiedTracks;
+                    totalComp   += res.CopiedCompanions;
+                    totalSkip   += res.Skipped;
+                    totalFail   += res.Failed;
+                }
+                else if (job.Kind == TransferJobKind.AutoSplit)
+                {
+                    ranNormalTransfer = true;
+                    var activeStorages = Storages.Where(s => s.IsIncluded).Select(s => s.Storage).ToList();
+                    var plan = PlayerSyncService.PlanAutoSplitAcrossStorages(job.Tracks, activeStorages);
+                    int assignedTotal = plan.Sum(p => p.Assigned.Count);
+                    int overallDone = 0;
+                    foreach (var (storage, assigned, _) in plan)
+                    {
+                        if (assigned.Count == 0) continue;
+                        int baseDone = overallDone;
+                        var progress = new Progress<DeviceTransferProgress>(p =>
+                        {
+                            var msg = $"[{storage.Info.StorageName}] {p.Message}{QueueSuffix()}";
+                            StatusText = msg;
+                            _reportActivity?.Invoke(msg, baseDone + p.Done, assignedTotal, assignedTotal <= 0);
+                        });
+                        var res = await _syncService.TransferLibraryToStorageAsync(
+                            assigned,
+                            storage,
+                            _getLibraryRoot(),
+                            _getFolderTemplate(),
+                            CopyCompanions,
+                            _getVerifyCopies(),
+                            progress,
+                            cts.Token,
+                            optimizeArtworkForDap: OptimizeArtworkForDap,
+                            maxArtworkSizePx: MaxArtworkSizePx);
+                        _appendLogs(res.Log);
+                        totalCopied += res.CopiedTracks;
+                        totalComp   += res.CopiedCompanions;
+                        totalSkip   += res.Skipped;
+                        totalFail   += res.Failed;
+                        overallDone += assigned.Count;
+                    }
+                }
+                else if (job.Kind == TransferJobKind.TagUpdateSync)
+                {
+                    ranTagSync = true;
+                    var storagesById = Storages.ToDictionary(s => s.Id, s => s.Storage, StringComparer.OrdinalIgnoreCase);
+                    var progress = new Progress<DeviceTransferProgress>(p =>
+                    {
+                        var msg = p.Message + QueueSuffix();
+                        StatusText = msg;
+                        _reportActivity?.Invoke(msg, p.Done, p.Total, p.Total <= 0);
+                    });
+                    var res = await _syncService.SyncUpdatedTracksAsync(
+                        job.SyncItems,
+                        storagesById,
+                        CopyCompanions,
+                        _getVerifyCopies(),
+                        progress,
+                        cts.Token);
+                    _appendLogs(res.Log);
+                    totalCopied += res.CopiedTracks;
+                    totalComp   += res.CopiedCompanions;
+                    totalSkip   += res.Skipped;
+                    totalFail   += res.Failed;
+                    if (res.Failed == 0)
+                    {
+                        foreach (var (t, _) in job.SyncItems)
+                            _recentlyEditedPaths.Remove(t.CurrentPath);
+                    }
+                }
             }
-            StatusText = $"自動振り分け転送完了: 楽曲 {totalTracks:N0} / 付属 {totalComp:N0} / スキップ {totalSkip:N0} / エラー {totalFail:N0}";
-            Dialogs.Info(StatusText, "自動振り分け転送完了");
+
+            var label = ranTagSync && !ranNormalTransfer
+                ? "タグ更新同期完了"
+                : ranTagSync && ranNormalTransfer
+                    ? "転送・タグ同期完了"
+                    : "転送完了";
+            var jobsNote = executedJobs > 1 ? $"（{executedJobs:N0} 件のジョブ）" : "";
+            StatusText = $"{label}{jobsNote}: 楽曲 {totalCopied:N0} / 付属 {totalComp:N0} / スキップ {totalSkip:N0} / エラー {totalFail:N0}";
+            if (_preferences.NotifyOnPlayerTransferComplete)
+                Dialogs.Info(StatusText, label);
         }
         catch (OperationCanceledException)
         {
             wasCancelled = true;
-            StatusText = "自動振り分け転送を中断しました。";
+            TransferQueue.Clear();
+            StatusText = "転送を中断しました。";
+        }
+        catch (Exception ex)
+        {
+            wasCancelled = true;
+            TransferQueue.Clear();
+            StatusText = $"転送中にエラーが発生しました: {ex.Message}";
+            Dialogs.Error($"転送中にエラーが発生しました:\n{ex.Message}");
         }
         finally
         {
+            _currentTransferJob = null;
+            _isProcessingTransferQueue = false;
+            IsTransferring = false;
+            NotifyQueueChanged();
             ReleaseCts();
             EndBusy();
         }
 
-        if (!wasCancelled)
+        if (!wasCancelled && Storages.Any(s => s.IsIncluded))
             await ScanAndCompareAsync();
     }
 
@@ -958,7 +1351,8 @@ public sealed class PlayerViewModel : ViewModelBase
                     + (converted.MissingTracks > 0 ? $" / 未一致: {converted.MissingTracks:N0} 曲" : "");
             _appendLogs([LogEntry.Ok(msg.Replace("\n", " "))]);
             StatusText = msg.Replace("\n", " ");
-            Dialogs.Info(msg, "プレイリスト転送完了");
+            if (_preferences.NotifyOnPlayerTransferComplete)
+                Dialogs.Info(msg, "プレイリスト転送完了");
         }
         catch (OperationCanceledException)
         {

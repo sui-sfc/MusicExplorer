@@ -29,6 +29,8 @@ public enum DeviceSyncStatus
     NotTransferred,
     /// <summary>内蔵または microSD のいずれかに転送済み</summary>
     Transferred,
+    /// <summary>転送済みだが PC 側でタグ等が更新されている（プレイヤーへ再同期が必要）</summary>
+    NeedsUpdate,
     /// <summary>内蔵と microSD など複数ストレージに重複して存在</summary>
     DuplicatedAcrossStorages,
     /// <summary>プレイヤーにのみ存在（PC ライブラリ未登録・取り込み候補）</summary>

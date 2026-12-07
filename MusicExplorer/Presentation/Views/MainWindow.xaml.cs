@@ -33,9 +33,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         RestoreWindowPlacement();
         viewModel.LogAppended += (_, _) => ScrollLogToEnd();
+        viewModel.OpenLibraryTabRequested += (_, _) => MainTabs.SelectedItem = LibraryTab;
         viewModel.OpenOrganizeTabRequested += (_, _) => MainTabs.SelectedItem = OrganizeTab;
         viewModel.OpenPlayerTabRequested += (_, _) => MainTabs.SelectedItem = PlayerTab;
         viewModel.OpenTagManagerTabRequested += (_, _) => MainTabs.SelectedItem = TagManagerTab;
+        viewModel.OpenSettingsTabRequested += (_, _) => MainTabs.SelectedItem = SettingsTab;
         viewModel.ThemeChanged += (_, dark) => App.ApplyTheme(dark);
 
         LibraryList.SizeChanged += (_, e) => _vm.Library.SetAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
@@ -64,10 +66,44 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         AddHandler(PreviewDropEvent, new DragEventHandler(OnPreviewDrop), handledEventsToo: true);
     }
 
+    private static bool IsInsideButton(DependencyObject? source, DependencyObject? stopAt)
+    {
+        var cur = source;
+        while (cur != null && !ReferenceEquals(cur, stopAt))
+        {
+            if (cur is System.Windows.Controls.Primitives.ButtonBase) return true;
+            cur = System.Windows.Media.VisualTreeHelper.GetParent(cur) ?? LogicalTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
+    private void OnLibraryCardLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: LibraryItemViewModel item } fe) return;
+        // カード内のチェックボックスや直接歌詞DLボタンのクリックはそのまま通す
+        if (IsInsideButton(e.OriginalSource as DependencyObject, fe)) return;
+
+        LibraryList.Focus();
+        var mods = System.Windows.Input.Keyboard.Modifiers;
+        bool ctrl = mods.HasFlag(System.Windows.Input.ModifierKeys.Control);
+        bool shift = mods.HasFlag(System.Windows.Input.ModifierKeys.Shift);
+
+        if (e.ClickCount == 2 && !ctrl && !shift)
+        {
+            if (_vm.Library.OpenCommand.CanExecute(item))
+                _vm.Library.OpenCommand.Execute(item);
+            e.Handled = true;
+            return;
+        }
+
+        _vm.Library.HandleItemClick(item, ctrl, shift);
+        e.Handled = true;
+    }
+
     private void OnLibraryCardRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: LibraryItemViewModel item })
-            _vm.Library.Selected = item;
+            _vm.Library.HandleItemRightClick(item);
         // ContextMenu がそのまま開くよう e.Handled は立てない
     }
 
@@ -164,12 +200,27 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void OnLibraryKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        var mods = System.Windows.Input.Keyboard.Modifiers;
+        if (mods == System.Windows.Input.ModifierKeys.Control && e.Key == System.Windows.Input.Key.A)
+        {
+            _vm.Library.SelectAllItems();
+            e.Handled = true;
+            return;
+        }
+        if (mods == System.Windows.Input.ModifierKeys.None && e.Key == System.Windows.Input.Key.Escape && !_vm.IsAnyTaskRunning && _vm.Library.HasSelection)
+        {
+            _vm.Library.ClearSelection();
+            e.Handled = true;
+            return;
+        }
+
+        bool extend = mods.HasFlag(System.Windows.Input.ModifierKeys.Shift);
         IReadOnlyList<LibraryItemViewModel>? targetRow = e.Key switch
         {
-            System.Windows.Input.Key.Left  => _vm.Library.MoveSelection(-1),
-            System.Windows.Input.Key.Right => _vm.Library.MoveSelection(1),
-            System.Windows.Input.Key.Up    => _vm.Library.MoveSelectionRow(-1),
-            System.Windows.Input.Key.Down  => _vm.Library.MoveSelectionRow(1),
+            System.Windows.Input.Key.Left  => _vm.Library.MoveSelection(-1, extend),
+            System.Windows.Input.Key.Right => _vm.Library.MoveSelection(1, extend),
+            System.Windows.Input.Key.Up    => _vm.Library.MoveSelectionRow(-1, extend),
+            System.Windows.Input.Key.Down  => _vm.Library.MoveSelectionRow(1, extend),
             _ => null,
         };
         if (targetRow != null)
@@ -181,14 +232,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (e.Key == System.Windows.Input.Key.Enter && _vm.Library.OpenCommand.CanExecute(null))
         {
             _vm.Library.OpenCommand.Execute(null);
-            e.Handled = true;
-            return;
-        }
-        // Backspace: アルバムの曲一覧からアルバム一覧へ戻る
-        if (e.Key == System.Windows.Input.Key.Back && _vm.Library.IsInsideAlbum)
-        {
-            _vm.Library.BackToAlbums();
-            if (_vm.Library.SelectedRow is { } row) LibraryList.ScrollIntoView(row);
             e.Handled = true;
         }
     }
@@ -270,7 +313,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (_vm.IsAnyTaskRunning)
         {
-            if (!Services.Dialogs.Confirm("処理（整理・プレイヤー転送・タグ書き込み・解析）を実行中です。\n中断して終了しますか？", "終了の確認", warning: true))
+            if (_vm.Preferences.ConfirmOnExitWhileRunning
+                && !Services.Dialogs.Confirm("処理（整理・プレイヤー転送・タグ書き込み・解析）を実行中です。\n中断して終了しますか？", "終了の確認", warning: true))
             {
                 e.Cancel = true;
                 return;
@@ -279,7 +323,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         else if (_vm.Library.HasUnsavedTagEdits)
         {
-            if (!Services.Dialogs.Confirm("ライブラリで編集中のタグが未保存です。\n変更を破棄して終了しますか？", "未保存のタグ変更", warning: true))
+            if (_vm.Preferences.ConfirmOnUnsavedTagDiscard
+                && !Services.Dialogs.Confirm("ライブラリで編集中のタグが未保存です。\n変更を破棄して終了しますか？", "未保存のタグ変更", warning: true))
             {
                 e.Cancel = true;
                 return;
