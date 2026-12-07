@@ -1062,6 +1062,15 @@
                                             </TabItem>
                                             <TabItem Header="歌詞">
                                                 <DockPanel>
+                                                    <!-- 自分で作った歌詞ファイルを選んで設定（前の歌詞は退避し、元に戻せる） -->
+                                                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                                                        <ui:Button Content="自分の歌詞ファイルを選ぶ…" Icon="{ui:SymbolIcon DocumentAdd24}" Padding="10,4" Margin="0,0,6,2"
+                                                                   Command="{Binding PickCustomLyricsCommand}"
+                                                                   ToolTip="手元の .lrc（時間付き）や .txt の歌詞ファイルを、この曲の歌詞として曲の隣にコピーします。&#x0a;今ある歌詞ファイルは削除せず退避するので、あとで元に戻せます。"/>
+                                                        <ui:Button Content="{Binding UndoCustomLyricsLabel}" Icon="{ui:SymbolIcon ArrowUndo24}" Padding="10,4" Margin="0,0,0,2"
+                                                                   Command="{Binding UndoCustomLyricsCommand}"
+                                                                   Visibility="{Binding CanUndoCustomLyrics, Converter={StaticResource BoolToVis}}"/>
+                                                    </WrapPanel>
                                                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4"
                                                                Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}}">
                                                         <Button DockPanel.Dock="Right" Content="ファイルを開く" Padding="6,1" FontSize="11"
@@ -1821,18 +1830,199 @@
 
                         <!-- 絞り込みバー -->
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="False">
-                            <TextBlock Text="表示" Style="{StaticResource FieldLabel}"/>
-                            <ComboBox Width="195" ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}"/>
+                            <ComboBox Width="200" ItemsSource="{Binding ViewModeOptions}" SelectedItem="{Binding ViewMode}" Margin="0,0,10,0"
+                                      ToolTip="アルバム: プレイヤーに入っている曲をライブラリと同じ形で表示し、PC と違うものだけ色付けします&#x0a;曲の一覧: PC とプレイヤーの全曲を表で比べます"/>
+                            <CheckBox Content="PC と違うアルバムだけ" IsChecked="{Binding OnlyDiffAlbums}" Margin="0,0,4,0"
+                                      Visibility="{Binding IsAlbumView, Converter={StaticResource BoolToVis}}"
+                                      ToolTip="PC 側でタグを更新した曲・まだ送っていない曲・プレイヤーにだけある曲を含むアルバムだけを表示します"/>
+                            <TextBlock Text="表示" Style="{StaticResource FieldLabel}"
+                                       Visibility="{Binding IsAlbumView, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"/>
+                            <ComboBox Width="195" ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}"
+                                      Visibility="{Binding IsAlbumView, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"/>
                             <TextBlock Text="検索" Style="{StaticResource FieldLabel}" Margin="12,0,6,0"/>
                             <TextBox Width="220" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=250}"
                                      ToolTip="曲名・アーティスト・アルバム・ストレージ名・パスで絞り込み"/>
-                            <Button Content="表示中を全選択" Style="{StaticResource SmallButton}" Command="{Binding SelectAllVisibleCommand}"/>
-                            <Button Content="選択解除" Style="{StaticResource SmallButton}" Command="{Binding ClearSelectionCommand}"/>
-                            <TextBlock Text="{Binding VisibleCountText}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsAlbumView, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                <Button Content="表示中を全選択" Style="{StaticResource SmallButton}" Command="{Binding SelectAllVisibleCommand}"/>
+                                <Button Content="選択解除" Style="{StaticResource SmallButton}" Command="{Binding ClearSelectionCommand}"/>
+                                <TextBlock Text="{Binding VisibleCountText}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding AlbumSummaryText}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                       Visibility="{Binding IsAlbumView, Converter={StaticResource BoolToVis}}"/>
                         </DockPanel>
+
+                        <Grid>
+                        <!-- アルバム表示（プレイヤーに入っている曲。PC と違うものだけ色付け） -->
+                        <Grid Visibility="{Binding IsAlbumView, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="400" MinWidth="300"/>
+                            </Grid.ColumnDefinitions>
+                            <ListBox x:Name="PlayerAlbumList" ItemsSource="{Binding AlbumRows}" BorderBrush="{DynamicResource BorderBrush}"
+                                     HorizontalContentAlignment="Left"
+                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                     VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Focusable" Value="False"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <ContentPresenter/>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <ItemsControl ItemsSource="{Binding}" Margin="4,0">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:PlayerAlbumItemViewModel}">
+                                                    <Border Width="{x:Static vm:PlayerViewModel.AlbumCardWidth}" Margin="4" Padding="6" CornerRadius="6"
+                                                            BorderThickness="2" Cursor="Hand" ToolTip="{Binding Tooltip}" Background="Transparent">
+                                                        <Border.InputBindings>
+                                                            <MouseBinding Gesture="LeftClick"
+                                                                          Command="{Binding DataContext.SelectAlbumCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                                          CommandParameter="{Binding}"/>
+                                                        </Border.InputBindings>
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                                                <Style.Triggers>
+                                                                    <!-- PC 側でタグ等を更新した曲あり: 紫 -->
+                                                                    <DataTrigger Binding="{Binding Diff}" Value="NeedsUpdate">
+                                                                        <Setter Property="BorderBrush" Value="#7C3AED"/>
+                                                                        <Setter Property="Background" Value="#2B7C3AED"/>
+                                                                    </DataTrigger>
+                                                                    <!-- PC にあってプレイヤーにない曲あり: 水色 -->
+                                                                    <DataTrigger Binding="{Binding Diff}" Value="MissingTracks">
+                                                                        <Setter Property="BorderBrush" Value="#0EA5E9"/>
+                                                                        <Setter Property="Background" Value="#200EA5E9"/>
+                                                                    </DataTrigger>
+                                                                    <!-- プレイヤーにだけある: 灰色（日常ではまれなので控えめに） -->
+                                                                    <DataTrigger Binding="{Binding Diff}" Value="DeviceOnly">
+                                                                        <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                                                    </DataTrigger>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="Background" Value="{DynamicResource CardHoverBrush}"/>
+                                                                    </Trigger>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                                        <Setter Property="Background" Value="{DynamicResource CardSelectedBgBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <StackPanel>
+                                                            <Grid Height="{x:Static vm:PlayerViewModel.AlbumThumbnailSize}" Background="#334155">
+                                                                <ui:SymbolIcon Symbol="MusicNote224" FontSize="36" Foreground="#94A3B8"
+                                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                                                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4" CornerRadius="3" Padding="5,1"
+                                                                        Visibility="{Binding HasDiff, Converter={StaticResource BoolToVis}}">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Background" Value="#475569"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding Diff}" Value="NeedsUpdate">
+                                                                                    <Setter Property="Background" Value="#7C3AED"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding Diff}" Value="MissingTracks">
+                                                                                    <Setter Property="Background" Value="#0284C7"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <TextBlock Text="{Binding DiffBadgeText}" Foreground="White" FontSize="10" FontWeight="Bold"/>
+                                                                </Border>
+                                                            </Grid>
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Caption}" Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding StorageText}" Style="{StaticResource Hint}" FontSize="10.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Text="{Binding AlbumEmptyText}" Style="{StaticResource Hint}" FontSize="13" TextWrapping="Wrap" MaxWidth="420"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                       Visibility="{Binding HasAlbums, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"/>
+
+                            <!-- 選んだアルバムの曲（PC と違う曲だけ色付け）と、その差分を直す操作 -->
+                            <Border Grid.Column="1" Margin="8,0,0,0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
+                                <Grid>
+                                    <TextBlock Text="左のアルバムを選ぶと、プレイヤーに入っている曲と PC との違いをここに表示します。&#x0a;&#x0a;紫: PC 側でタグや歌詞を更新した曲がある&#x0a;水色: PC にあってプレイヤーにない曲がある&#x0a;灰色: プレイヤーにだけある（PC にない）"
+                                               Style="{StaticResource Hint}" TextWrapping="Wrap"
+                                               Visibility="{Binding HasSelectedAlbum, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"/>
+                                    <DockPanel Visibility="{Binding HasSelectedAlbum, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                            <TextBlock Text="{Binding SelectedAlbum.Title}" FontWeight="Bold" FontSize="15" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding SelectedAlbum.Caption}" Style="{StaticResource Hint}"/>
+                                            <TextBlock Text="{Binding SelectedAlbum.StorageText, StringFormat=入っている場所: {0}}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding SelectedAlbum.DiffDetailText}" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12"/>
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <ui:Button Content="{Binding SelectedAlbumSyncLabel}" Appearance="Primary" Icon="{ui:SymbolIcon ArrowSync24}"
+                                                           Padding="10,4" Margin="0,0,6,4" Command="{Binding SyncSelectedAlbumCommand}"
+                                                           Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVis}}"
+                                                           ToolTip="PC 側で更新した曲で、プレイヤー上の古い曲を置き換えます（置き換え前のファイルは退避します）"/>
+                                                <ui:Button Content="{Binding SelectedAlbumTransferLabel}" Icon="{ui:SymbolIcon ArrowUpload24}"
+                                                           Padding="10,4" Margin="0,0,6,4" Command="{Binding TransferSelectedAlbumMissingCommand}"
+                                                           Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVis}}"
+                                                           ToolTip="このアルバムでプレイヤーに入っていない曲を、上の「転送先」へ送ります"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                        <ListBox ItemsSource="{Binding SelectedAlbumTracks}" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:PlayerComparisonRowViewModel}">
+                                                    <Border Padding="6,3" CornerRadius="4" ToolTip="{Binding LocationPath}">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="Transparent"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding SyncStatus}" Value="NeedsUpdate">
+                                                                        <Setter Property="Background" Value="#2B7C3AED"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding SyncStatus}" Value="NotTransferred">
+                                                                        <Setter Property="Background" Value="#200EA5E9"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding SyncStatus}" Value="DeviceOnly">
+                                                                        <Setter Property="Background" Value="#2094A3B8"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding DiffText}" FontSize="11" FontWeight="SemiBold"
+                                                                       VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource AccentBrush}"/>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                                                <TextBlock Style="{StaticResource Hint}" FontSize="10.5" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
+                                                                    <Run Text="{Binding QualitySpec, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding StorageBadge, Mode=OneWay}"/>
+                                                                </TextBlock>
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </DockPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
 
                         <!-- 比較結果一覧 -->
                         <DataGrid x:Name="PlayerGrid" ItemsSource="{Binding RowsView}" AutoGenerateColumns="False"
+                                  Visibility="{Binding IsAlbumView, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"
                                   HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
                                   BorderBrush="{DynamicResource BorderBrush}" SelectionMode="Single"
                                   EnableRowVirtualization="True" EnableColumnVirtualization="True"
@@ -1870,6 +2060,7 @@
                                 <DataGridTextColumn Header="場所" Binding="{Binding LocationPath}" IsReadOnly="True" Width="*"/>
                             </DataGrid.Columns>
                         </DataGrid>
+                        </Grid>
                     </DockPanel>
                 </TabItem>
 

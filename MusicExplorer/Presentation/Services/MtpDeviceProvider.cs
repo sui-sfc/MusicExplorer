@@ -395,6 +395,8 @@ internal sealed class MtpDeviceStorage : IDeviceStorage
         var cleanRel = deviceRelativePath.Replace('/', '\\').TrimStart('\\');
         var remotePath = basePath + "\\" + cleanRel;
         var remoteDir = Path.GetDirectoryName(remotePath);
+        // 転送中は PC 側の元ファイルをロックする（タグ書き込みと重なったら、そのファイルだけ順番を待つ）
+        using var sourceLock = await FileAccessGate.Shared.LockAsync(localSourcePath, cancellationToken).ConfigureAwait(false);
 
         await _deviceLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -485,6 +487,7 @@ internal sealed class MtpDeviceStorage : IDeviceStorage
         // プレイヤーが曲として読み込まない拡張子の一時ファイル名で先に書き込む
         var tempName = $"{fileName}.{runId[..Math.Min(8, runId.Length)]}.me-new";
         var tempPath = string.IsNullOrEmpty(remoteDir) ? tempName : Path.Combine(remoteDir, tempName);
+        using var sourceLock = await FileAccessGate.Shared.LockAsync(localSourcePath, cancellationToken).ConfigureAwait(false);
 
         await _deviceLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try

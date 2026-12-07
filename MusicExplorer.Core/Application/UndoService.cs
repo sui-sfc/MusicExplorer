@@ -28,11 +28,17 @@ public sealed class UndoService
                 return new UndoResult(0, 0, 0, log);
             }
 
+            // 取り消しはファイルを削除・移動するので、同じファイルを使っている他の処理と重なる場合だけ止める
+            using var reservation = FileAccessGate.Shared.Reserve(
+                "元に戻す", FileAccessKind.Relocate, ops.SelectMany(o => new[] { o.Source, o.Destination }));
+
             log.Add(LogEntry.Info($"{ops.Count} 件の操作を新しい順に取り消します..."));
 
             foreach (var op in ops.Reverse())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                // 他の処理（転送・タグ書き込みなど）が同じファイルを使っている間は、そのファイルだけ順番を待つ
+                using var fileLock = await FileAccessGate.Shared.LockAsync([op.Source, op.Destination], cancellationToken).ConfigureAwait(false);
                 try
                 {
                     switch (op.Kind)

@@ -83,6 +83,25 @@ public sealed class PlayerSyncService
             libraryRootDirectory,
             recentlyEditedPaths);
 
+    /// <summary>
+    /// 転送などで変わったファイルだけを前回のスキャン結果へ反映して照合し直す
+    /// （プレイヤー全体の再スキャンは起動時・接続時と手動のときだけ行う）。
+    /// </summary>
+    public static PlayerComparisonSummary RecompareWithChanges(
+        IReadOnlyList<LibraryTrack> libraryTracks,
+        PlayerComparisonSummary previousSummary,
+        DeviceFileChanges changes,
+        string? libraryRootDirectory = null,
+        IReadOnlySet<string>? recentlyEditedPaths = null)
+    {
+        var files = changes.ApplyTo(previousSummary.AllDeviceFiles);
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in previousSummary.ScannedStorages) counts[s.Id] = 0;
+        foreach (var f in files)
+            counts[f.StorageId] = counts.TryGetValue(f.StorageId, out var n) ? n + 1 : 1;
+        return BuildComparison(libraryTracks, previousSummary.ScannedStorages, counts, files, libraryRootDirectory, recentlyEditedPaths);
+    }
+
     internal static PlayerComparisonSummary BuildComparison(
         IReadOnlyList<LibraryTrack> libraryTracks,
         IReadOnlyList<DeviceStorageInfo> scannedStorages,
@@ -386,7 +405,8 @@ public sealed class PlayerSyncService
         IProgress<DeviceTransferProgress>? progress = null,
         CancellationToken cancellationToken = default,
         bool moveSource = false,
-        bool fastDirectMove = false)
+        bool fastDirectMove = false,
+        DeviceFileChanges? changes = null)
     {
         var runId = Guid.NewGuid().ToString("N");
         var log = new List<LogEntry>();
@@ -421,6 +441,7 @@ public sealed class PlayerSyncService
                     {
                         copiedTracks++;
                         _journal?.Record(runId, OperationKind.Move, t.FullPath, r.Path, r.Hash, t.FileSize);
+                        changes?.Removed(t.StorageId, t.FullPath);
                         log.Add(LogEntry.Ok($"移動: {t.RelativePath} → {r.Path}"));
                     }
                     else
@@ -440,6 +461,7 @@ public sealed class PlayerSyncService
                         if (moveSource && File.Exists(r.Path) && new FileInfo(r.Path).Length == t.FileSize)
                         {
                             await sourceStorage.DeleteFromDeviceAsync(t.FullPath, cancellationToken).ConfigureAwait(false);
+                            changes?.Removed(t.StorageId, t.FullPath);
                             log.Add(LogEntry.Ok($"移動: {t.RelativePath} → {r.Path}"));
                         }
                         else
@@ -525,7 +547,8 @@ public sealed class PlayerSyncService
         IProgress<DeviceTransferProgress>? progress = null,
         CancellationToken cancellationToken = default,
         bool moveSource = false,
-        bool fastDirectMove = false)
+        bool fastDirectMove = false,
+        DeviceFileChanges? changes = null)
     {
         var runId = Guid.NewGuid().ToString("N");
         var log = new List<LogEntry>();
@@ -567,13 +590,18 @@ public sealed class PlayerSyncService
                     try
                     {
                         var r = await targetStorage.CopyToDeviceAsync(localSource, relClean, effectiveVerify, cancellationToken).ConfigureAwait(false);
+                        changes?.Added(DeviceFileChanges.Describe(targetStorage.Info, r.Path, Path.GetDirectoryName(relClean) ?? "", t.FileSize,
+                            includeCompanions ? CompanionsBeside(r.Path, t.CompanionPaths) : null));
                         if (r.Outcome == FileOpOutcome.Done)
                         {
                             copiedTracks++;
                             if (targetStorage.Info.Connection == DeviceConnectionKind.FileSystem)
                                 _journal?.Record(runId, OperationKind.Copy, t.FullPath, r.Path, r.Hash, t.FileSize);
                             if (moveSource)
+                            {
                                 await sourceStorage.DeleteFromDeviceAsync(t.FullPath, cancellationToken).ConfigureAwait(false);
+                                changes?.Removed(t.StorageId, t.FullPath);
+                            }
                             log.Add(LogEntry.Ok($"{verb}: {relClean}"));
                         }
                         else
@@ -661,7 +689,8 @@ public sealed class PlayerSyncService
         IProgress<DeviceTransferProgress>? progress = null,
         CancellationToken cancellationToken = default,
         bool optimizeArtworkForDap = false,
-        int maxArtworkSizePx = 800)
+        int maxArtworkSizePx = 800,
+        DeviceFileChanges? changes = null)
     {
         var runId = Guid.NewGuid().ToString("N");
         var log = new List<LogEntry>();
@@ -701,6 +730,10 @@ public sealed class PlayerSyncService
                 {
                     var r = await targetStorage.CopyToDeviceAsync(track.CurrentPath, relPath, verifyCopies, cancellationToken)
                         .ConfigureAwait(false);
+                    // 画面の照合用に、転送先の曲ファイルを記録（付属ファイルは転送できたものを後から加える）
+                    var deviceCompanions = new List<string>();
+                    changes?.Added(DeviceFileChanges.Describe(targetStorage.Info, r.Path, Path.GetDirectoryName(relPath) ?? "",
+                        track.Asset.FileSize, deviceCompanions));
                     if (r.Outcome == FileOpOutcome.Done)
                     {
                         copiedTracks++;
@@ -728,6 +761,7 @@ public sealed class PlayerSyncService
                             {
                                 var lr = await targetStorage.CopyToDeviceAsync(track.LyricsFilePath, lrcRel, verifyCopies, cancellationToken)
                                     .ConfigureAwait(false);
+                                deviceCompanions.Add(lr.Path);
                                 if (lr.Outcome == FileOpOutcome.Done) copiedCompanions++;
                             }
                             catch (OperationCanceledException) { throw; }
@@ -766,6 +800,7 @@ public sealed class PlayerSyncService
 
                                     var cr = await targetStorage.CopyToDeviceAsync(uploadSource, uploadRel, verifyCopies, cancellationToken)
                                         .ConfigureAwait(false);
+                                    deviceCompanions.Add(cr.Path);
                                     if (cr.Outcome == FileOpOutcome.Done) copiedCompanions++;
                                 }
                                 catch (OperationCanceledException) { throw; }
@@ -811,7 +846,8 @@ public sealed class PlayerSyncService
         bool includeCompanions = true,
         bool verifyCopies = true,
         IProgress<DeviceTransferProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DeviceFileChanges? changes = null)
     {
         var runId = Guid.NewGuid().ToString("N");
         var log = new List<LogEntry>();
@@ -843,6 +879,7 @@ public sealed class PlayerSyncService
                 continue;
             }
 
+            DeviceTrackFile? syncedFile = null;
             try
             {
                 var r = await storage.ReplaceOnDeviceAsync(track.CurrentPath, target.FullPath, runId, verifyCopies, cancellationToken)
@@ -851,6 +888,7 @@ public sealed class PlayerSyncService
                 {
                     updatedTracks++;
                     RecordReplace(runId, track.CurrentPath, r, target.FileSize);
+                    syncedFile = DeviceFileChanges.WithActualStats(target with { FullPath = r.Path, FileSize = new FileInfo(track.CurrentPath).Length, ModifiedAt = DateTime.Now }, storage.Info.Connection);
                     log.Add(LogEntry.Ok($"タグ同期: {track.FileName} → {target.StorageLabel}/{target.RelativePath}"
                         + (r.BackupPath != null ? $"（置き換え前のファイルを退避: {r.BackupPath}）" : "")));
                 }
@@ -885,6 +923,8 @@ public sealed class PlayerSyncService
                             if (lr.Outcome == FileOpOutcome.Done)
                                 _journal?.Record(runId, OperationKind.Copy, track.LyricsFilePath, lr.Path, lr.Hash,
                                     new FileInfo(track.LyricsFilePath).Length);
+                            if (syncedFile != null)
+                                syncedFile = syncedFile with { CompanionPaths = [.. syncedFile.CompanionPaths, lr.Path] };
                         }
                         if (lr.Outcome == FileOpOutcome.Done) updatedCompanions++;
                     }
@@ -900,6 +940,16 @@ public sealed class PlayerSyncService
             {
                 failed++;
                 log.Add(LogEntry.Error($"タグ同期失敗: {track.FileName} ({target.StorageLabel}) - {ex.Message}"));
+            }
+            finally
+            {
+                // 画面の照合用に、置き換えたファイルの新しい情報を記録（途中でキャンセルされても置き換え済みの分は残す）
+                if (syncedFile != null && changes != null)
+                {
+                    if (!string.Equals(syncedFile.FullPath, target.FullPath, StringComparison.OrdinalIgnoreCase))
+                        changes.Removed(target.StorageId, target.FullPath);
+                    changes.Added(syncedFile);
+                }
             }
         }
 
@@ -1056,6 +1106,13 @@ public sealed class PlayerSyncService
         if (s.StartsWith("music/", StringComparison.OrdinalIgnoreCase))
             s = s["music/".Length..];
         return s.ToLowerInvariant();
+    }
+
+    /// <summary>コピー元の付属ファイル（歌詞・ジャケット）が、コピー先の曲と同じフォルダに置かれた場合のパス</summary>
+    private static IReadOnlyList<string> CompanionsBeside(string deviceFilePath, IReadOnlyList<string> sourceCompanions)
+    {
+        var dir = Path.GetDirectoryName(deviceFilePath) ?? "";
+        return sourceCompanions.Select(c => Path.Combine(dir, Path.GetFileName(c))).ToList();
     }
 
     private static string SanitizeRelativePath(string relativePath, string fallbackFileName)

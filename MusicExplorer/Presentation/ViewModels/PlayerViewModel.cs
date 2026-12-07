@@ -84,6 +84,15 @@ public sealed class QueuedTransferJob
     public string Description { get; init; } = string.Empty;
     public long TotalBytes { get; init; }
 
+    /// <summary>このジョブが使うファイルの予約（キューから外れた・終わったら解除する）</summary>
+    public IDisposable? Reservation { get; set; }
+
+    public void ReleaseReservation()
+    {
+        Reservation?.Dispose();
+        Reservation = null;
+    }
+
     public int TrackCount => Kind == TransferJobKind.TagUpdateSync ? SyncItems.Count : Tracks.Count;
     public string KindLabel => Kind switch
     {
@@ -123,6 +132,14 @@ public sealed class PlayerComparisonRowViewModel : ViewModelBase
     };
 
     public string StorageBadge => Item.StorageBadge;
+    /// <summary>アルバム表示で PC と違う曲にだけ出す短い説明</summary>
+    public string DiffText => Item.SyncStatus switch
+    {
+        DeviceSyncStatus.NeedsUpdate    => "PC で更新あり",
+        DeviceSyncStatus.NotTransferred => "プレイヤーにない",
+        DeviceSyncStatus.DeviceOnly     => "PC にない",
+        _ => "",
+    };
     public string Artist => Item.Artist;
     public string Album => Item.Album;
     public string Title => Item.Title;
@@ -172,13 +189,16 @@ public sealed class PlayerViewModel : ViewModelBase
     private readonly Action<string> _setInputDirectory;
     private readonly Action<IReadOnlyList<LogEntry>> _appendLogs;
     private readonly Action<string?, double, double, bool>? _reportActivity;
-    private readonly Func<bool>? _canStartExclusive;
 
     private int _busyCount;
     private bool _isTransferring;
     private bool _isProcessingTransferQueue;
     private QueuedTransferJob? _currentTransferJob;
     private readonly HashSet<string> _recentlyEditedPaths = new(PathUtil.Comparer);
+    /// <summary>最後にプレイヤー全体をスキャンしてから、転送などで変わったプレイヤー側のファイル（照合結果へ差分だけ反映する）</summary>
+    private DeviceFileChanges _deviceChanges = new();
+    /// <summary>差分の再照合を 1 つずつ順に行う（同時に走って古い結果で上書きしないように）</summary>
+    private readonly SemaphoreSlim _recompareGate = new(1, 1);
 
     private string _statusText = "オーディオプレイヤーを USB 接続するか、内蔵 / microSD フォルダを追加して「スキャンして比較」を押してください。";
     private string _pullDirectory = string.Empty;
@@ -214,8 +234,7 @@ public sealed class PlayerViewModel : ViewModelBase
         Func<bool> getVerifyCopies,
         Action<string> setInputDirectory,
         Action<IReadOnlyList<LogEntry>> appendLogs,
-        Action<string?, double, double, bool>? reportActivity = null,
-        Func<bool>? canStartExclusive = null)
+        Action<string?, double, double, bool>? reportActivity = null)
     {
         _deviceProvider = deviceProvider;
         _libraryService = libraryService;
@@ -227,7 +246,6 @@ public sealed class PlayerViewModel : ViewModelBase
         _setInputDirectory = setInputDirectory;
         _appendLogs = appendLogs;
         _reportActivity = reportActivity;
-        _canStartExclusive = canStartExclusive;
 
         _pullDirectory = preferences.PlayerPullDirectory;
         _fastDirectMove = preferences.FastDirectMove;
@@ -262,6 +280,7 @@ public sealed class PlayerViewModel : ViewModelBase
         ClearSelectionCommand       = new RelayCommand(() => { foreach (var r in Rows) r.IsSelected = false; OnPropertyChanged(nameof(TransferCapacitySummary)); });
         OpenRowFileCommand          = new RelayCommand(p => { if (p is PlayerComparisonRowViewModel r && File.Exists(r.LocationPath)) Shell.OpenWithDefaultApp(r.LocationPath); });
         ShowRowInExplorerCommand    = new RelayCommand(p => { if (p is PlayerComparisonRowViewModel r && !string.IsNullOrEmpty(r.LocationPath)) Shell.ShowInExplorer(r.LocationPath); });
+        InitAlbumCommands();
     }
 
     public ObservableCollection<DeviceStorageItemViewModel> Storages { get; } = [];
@@ -340,7 +359,7 @@ public sealed class PlayerViewModel : ViewModelBase
 
     public bool HasStorages => Storages.Count > 0;
     public bool HasMultipleStorages => Storages.Count >= 2;
-    public bool HasComparison { get => _hasComparison; private set { if (SetField(ref _hasComparison, value)) { OnPropertyChanged(nameof(TransferCapacitySummary)); CommandManager.InvalidateRequerySuggested(); } } }
+    public bool HasComparison { get => _hasComparison; private set { if (SetField(ref _hasComparison, value)) { OnPropertiesChanged(nameof(TransferCapacitySummary), nameof(AlbumSummaryText), nameof(AlbumEmptyText)); CommandManager.InvalidateRequerySuggested(); } } }
     public PlayerComparisonSummary? LastSummary => _lastSummary;
 
     private void NotifyQueueChanged()
@@ -355,11 +374,32 @@ public sealed class PlayerViewModel : ViewModelBase
         CommandManager.InvalidateRequerySuggested();
     }
 
+    private static IDisposable? ReserveJobFiles(QueuedTransferJob job)
+    {
+        static IEnumerable<string?> PcFiles(LibraryTrack t) => [t.CurrentPath, t.LyricsFilePath, t.CoverImagePath];
+
+        var operation = $"プレイヤーへの転送（{job.KindLabel}）";
+        if (job.Kind == TransferJobKind.TagUpdateSync)
+        {
+            return FileReservations.TryReserve(operation,
+                (FileAccessKind.Read, job.SyncItems.SelectMany(x => PcFiles(x.Track)), null),
+                (FileAccessKind.Relocate, job.SyncItems.SelectMany(x => x.OutdatedTargets.SelectMany(t =>
+                    t.CompanionPaths.Prepend(t.FullPath).Select(p => FileAccessGate.DeviceKey(t.StorageId, p)))), null));
+        }
+        return FileReservations.TryReserve(operation, FileAccessKind.Read, job.Tracks.SelectMany(PcFiles));
+    }
+
+    private void ClearQueuedJobs()
+    {
+        foreach (var queued in TransferQueue) queued.ReleaseReservation();
+        TransferQueue.Clear();
+    }
+
     private void ClearTransferQueue()
     {
         if (TransferQueue.Count == 0) return;
         int cleared = TransferQueue.Count;
-        TransferQueue.Clear();
+        ClearQueuedJobs();
         NotifyQueueChanged();
         StatusText = $"待機中の転送キュー {cleared:N0} 件を取り消しました（現在転送中のジョブは継続します）。";
     }
@@ -368,6 +408,7 @@ public sealed class PlayerViewModel : ViewModelBase
     {
         if (param is QueuedTransferJob job && TransferQueue.Remove(job))
         {
+            job.ReleaseReservation();
             NotifyQueueChanged();
             StatusText = $"待機キューから除外しました: {job.SummaryText}";
         }
@@ -398,7 +439,7 @@ public sealed class PlayerViewModel : ViewModelBase
     {
         if (TransferQueue.Count > 0)
         {
-            TransferQueue.Clear();
+            ClearQueuedJobs();
             NotifyQueueChanged();
         }
         _cts?.Cancel();
@@ -473,8 +514,165 @@ public sealed class PlayerViewModel : ViewModelBase
     }
 
     public string Filter { get => _filter; set { if (SetField(ref _filter, value)) { RowsView.Refresh(); OnPropertiesChanged(nameof(VisibleCountText), nameof(TransferCapacitySummary)); } } }
-    public string Search { get => _search; set { if (SetField(ref _search, value)) { RowsView.Refresh(); OnPropertiesChanged(nameof(VisibleCountText), nameof(TransferCapacitySummary)); } } }
+    public string Search { get => _search; set { if (SetField(ref _search, value)) { RowsView.Refresh(); ApplyAlbumFilter(); OnPropertiesChanged(nameof(VisibleCountText), nameof(TransferCapacitySummary)); } } }
     public string VisibleCountText => Rows.Count == 0 ? "" : $"{RowsView.Cast<object>().Count():N0} / {Rows.Count:N0} 件";
+
+    // ===== アルバム表示（プレイヤーに入っている曲をライブラリと同じアルバム単位で表示し、PC と違うものだけ強調） =====
+
+    public const double AlbumCardWidth = 164;
+    public const double AlbumThumbnailSize = 150;
+    private const string AlbumViewMode = "アルバム（プレイヤーの中身）";
+    private const string ListViewMode = "曲の一覧（比較表）";
+    private string _viewMode = AlbumViewMode;
+    private bool _onlyDiffAlbums;
+    private double _albumAvailableWidth = 800;
+    private List<PlayerAlbumItemViewModel> _allAlbums = [];
+    private List<PlayerAlbumItemViewModel> _visibleAlbums = [];
+    private PlayerAlbumItemViewModel? _selectedAlbum;
+
+    public IReadOnlyList<string> ViewModeOptions { get; } = [AlbumViewMode, ListViewMode];
+
+    public string ViewMode
+    {
+        get => _viewMode;
+        set { if (SetField(ref _viewMode, value)) OnPropertyChanged(nameof(IsAlbumView)); }
+    }
+
+    public bool IsAlbumView => _viewMode == AlbumViewMode;
+
+    /// <summary>PC と差分のあるアルバムだけを表示する</summary>
+    public bool OnlyDiffAlbums
+    {
+        get => _onlyDiffAlbums;
+        set { if (SetField(ref _onlyDiffAlbums, value)) ApplyAlbumFilter(); }
+    }
+
+    public RangeObservableCollection<IReadOnlyList<PlayerAlbumItemViewModel>> AlbumRows { get; } = [];
+
+    public bool HasAlbums => _visibleAlbums.Count > 0;
+
+    public string AlbumSummaryText
+    {
+        get
+        {
+            if (!HasComparison) return "";
+            int diff = _allAlbums.Count(a => a.HasDiff);
+            var shown = _visibleAlbums.Count != _allAlbums.Count ? $"（表示 {_visibleAlbums.Count:N0} 枚）" : "";
+            return diff > 0
+                ? $"プレイヤーのアルバム {_allAlbums.Count:N0} 枚 · PC と違うもの {diff:N0} 枚{shown}"
+                : $"プレイヤーのアルバム {_allAlbums.Count:N0} 枚 · すべて PC と同じです{shown}";
+        }
+    }
+
+    public string AlbumEmptyText => !HasComparison
+        ? "プレイヤーを接続すると、入っている曲がアルバムごとにここに並びます。"
+        : _allAlbums.Count == 0
+            ? "プレイヤーにはまだ曲が入っていません。上の「転送先」を選んで PC から転送できます。"
+            : "条件に合うアルバムはありません。";
+
+    public PlayerAlbumItemViewModel? SelectedAlbum
+    {
+        get => _selectedAlbum;
+        set
+        {
+            var old = _selectedAlbum;
+            if (!SetField(ref _selectedAlbum, value)) return;
+            if (old != null) old.IsSelected = false;
+            if (value != null) value.IsSelected = true;
+            OnPropertiesChanged(nameof(HasSelectedAlbum), nameof(SelectedAlbumTracks),
+                nameof(SelectedAlbumSyncLabel), nameof(SelectedAlbumTransferLabel));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public bool HasSelectedAlbum => _selectedAlbum != null;
+    public IReadOnlyList<PlayerComparisonRowViewModel> SelectedAlbumTracks => _selectedAlbum?.Tracks ?? [];
+    public string SelectedAlbumSyncLabel => $"タグ更新をプレイヤーへ同期（{_selectedAlbum?.NeedsUpdateCount ?? 0} 曲）";
+    public string SelectedAlbumTransferLabel => SelectedAlbumTransferTarget is { } target
+        ? $"足りない曲を「{target.DisplayLabel}」へ転送（{_selectedAlbum?.MissingCount ?? 0} 曲）"
+        : $"足りない曲を転送（{_selectedAlbum?.MissingCount ?? 0} 曲）";
+
+    /// <summary>足りない曲の送り先: アルバムが入っているストレージ（なければ上の「転送先」）</summary>
+    private DeviceStorageItemViewModel? SelectedAlbumTransferTarget =>
+        _selectedAlbum?.HomeStorageId is { } id
+            ? Storages.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase)) ?? TransferTargetStorage
+            : TransferTargetStorage;
+
+    public ICommand SelectAlbumCommand { get; private set; } = null!;
+    public ICommand SyncSelectedAlbumCommand { get; private set; } = null!;
+    public ICommand TransferSelectedAlbumMissingCommand { get; private set; } = null!;
+
+    private void InitAlbumCommands()
+    {
+        SelectAlbumCommand = new RelayCommand(p => SelectedAlbum = p as PlayerAlbumItemViewModel);
+        SyncSelectedAlbumCommand = new AsyncRelayCommand(
+            () =>
+            {
+                var album = _selectedAlbum;
+                if (album == null) return Task.CompletedTask;
+                var items = album.Tracks
+                    .Where(r => r.SyncStatus == DeviceSyncStatus.NeedsUpdate && r.Item.LibraryTrack != null && r.Item.Presence.OutdatedMatches.Count > 0)
+                    .Select(r => (r.Item.LibraryTrack!, r.Item.Presence.OutdatedMatches))
+                    .ToList();
+                return ExecuteSyncUpdatedTracksAsync(items, album.Title);
+            },
+            () => CanEnqueueTransfer && _selectedAlbum?.NeedsUpdateCount > 0);
+        TransferSelectedAlbumMissingCommand = new AsyncRelayCommand(
+            () =>
+            {
+                var album = _selectedAlbum;
+                var target = SelectedAlbumTransferTarget;
+                if (album == null || target == null) return Task.CompletedTask;
+                var tracks = ApplyTransferExclusionFilters(album.Tracks
+                    .Where(r => r.SyncStatus == DeviceSyncStatus.NotTransferred && r.Item.LibraryTrack != null)
+                    .Select(r => r.Item.LibraryTrack!));
+                return ExecuteTransferToStorageAsync(tracks, target, $"{album.Title}（足りない曲）");
+            },
+            () => CanEnqueueTransfer && SelectedAlbumTransferTarget != null && _selectedAlbum?.MissingCount > 0);
+    }
+
+    /// <summary>アルバム一覧の表示幅（画面から通知）。幅に合わせて 1 行のカード枚数を変える</summary>
+    public void SetAlbumAvailableWidth(double width)
+    {
+        if (width <= 0 || Math.Abs(width - _albumAvailableWidth) < 1) return;
+        int before = AlbumColumns(_albumAvailableWidth);
+        _albumAvailableWidth = width;
+        if (AlbumColumns(width) != before) RebuildAlbumRows();
+    }
+
+    private static int AlbumColumns(double width) => Math.Max(1, (int)(width / (AlbumCardWidth + 8)));
+
+    /// <summary>比較結果からアルバム一覧を作り直す（選んでいたアルバムは同じものを選び直す）</summary>
+    private void RebuildAlbums()
+    {
+        var selectedKey = _selectedAlbum?.Key;
+        _allAlbums = PlayerAlbumItemViewModel.Build(Rows);
+        ApplyAlbumFilter();
+        SelectedAlbum = selectedKey == null ? null : _visibleAlbums.FirstOrDefault(a => a.Key == selectedKey);
+    }
+
+    private void ApplyAlbumFilter()
+    {
+        var search = _search;
+        _visibleAlbums = _allAlbums
+            .Where(a => !_onlyDiffAlbums || a.HasDiff)
+            .Where(a => string.IsNullOrWhiteSpace(search)
+                || a.Title.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)
+                || a.Artist.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)
+                || a.Tracks.Any(t => t.Matches("すべて", search)))
+            .ToList();
+        RebuildAlbumRows();
+        OnPropertiesChanged(nameof(HasAlbums), nameof(AlbumSummaryText), nameof(AlbumEmptyText));
+    }
+
+    private void RebuildAlbumRows()
+    {
+        int columns = AlbumColumns(_albumAvailableWidth);
+        var rows = new List<IReadOnlyList<PlayerAlbumItemViewModel>>((_visibleAlbums.Count + columns - 1) / columns);
+        for (int i = 0; i < _visibleAlbums.Count; i += columns)
+            rows.Add(_visibleAlbums.GetRange(i, Math.Min(columns, _visibleAlbums.Count - i)));
+        AlbumRows.ReplaceAll(rows);
+    }
 
     /// <summary>転送予定サイズと転送先空き容量の事前シミュレーション表示</summary>
     public string TransferCapacitySummary
@@ -565,6 +763,7 @@ public sealed class PlayerViewModel : ViewModelBase
                     _lastSummary = null;
                     HasComparison = false;
                     Rows.Clear();
+                    RebuildAlbums();
                     TotalLibraryTracks = TransferredCount = NeedsUpdateCount = NotTransferredCount = DuplicatedCount = DeviceOnlyCount = 0;
                     OnPropertyChanged(nameof(ConnectedSummaryText));
                     ComparisonUpdated?.Invoke(this, null);
@@ -641,26 +840,44 @@ public sealed class PlayerViewModel : ViewModelBase
             }
         }
 
-        if (!HasComparison || _lastSummary == null || IsBusy) return;
+        if (!HasComparison || _lastSummary == null) return;
+        var recomputed = await RecompareWithDeviceChangesAsync();
+        if (recomputed?.NeedsUpdateCount > 0)
+            StatusText = $"タグ更新を検出: プレイヤー上の {recomputed.NeedsUpdateCount:N0} 曲が要同期になりました（「タグ更新を同期」で反映できます）。";
+    }
+
+    /// <summary>
+    /// プレイヤーを再スキャンせずに照合し直す。前回スキャンしたファイル一覧に、その後の転送・置き換え・移動の差分だけを反映して
+    /// 最新の PC ライブラリと照合する（全体のスキャンは起動時・接続時と手動のときだけ行う）。
+    /// </summary>
+    private async Task<PlayerComparisonSummary?> RecompareWithDeviceChangesAsync()
+    {
+        await _recompareGate.WaitAsync();
         try
         {
+            var previous = _lastSummary;
+            if (previous == null) return null;
             var libTracks = await _libraryService.LoadAsync();
             var existingLib = libTracks.Where(t => t.Exists && t.Asset.Status != AssetStatus.Duplicate).ToList();
-            var previous = _lastSummary;
             var libraryRoot = _getLibraryRoot();
             var editedSnapshot = SnapshotRecentlyEditedPaths();
-            // 全曲のファイル情報を読み直すので、UI を固めないようバックグラウンドで再照合する
-            var recomputed = await Task.Run(() => PlayerSyncService.RecompareFromCache(
-                existingLib,
-                previous,
-                libraryRoot,
-                editedSnapshot));
-            if (IsBusy || !ReferenceEquals(previous, _lastSummary)) return; // 途中で再スキャン等が始まった場合は古い結果を反映しない
+            var changes = _deviceChanges;
+            // 全曲を照合し直すので、UI を固めないようバックグラウンドで行う
+            var recomputed = await Task.Run(() => PlayerSyncService.RecompareWithChanges(
+                existingLib, previous, changes, libraryRoot, editedSnapshot));
+            if (!ReferenceEquals(previous, _lastSummary)) return null; // 途中で全体の再スキャンが終わった場合は古い結果を反映しない
             ApplyComparisonSummary(recomputed, updateStatusText: false);
-            if (recomputed.NeedsUpdateCount > 0)
-                StatusText = $"タグ更新を検出: プレイヤー上の {recomputed.NeedsUpdateCount:N0} 曲が要同期になりました（「タグ更新を同期」で反映できます）。";
+            return recomputed;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _appendLogs([LogEntry.Warn($"プレイヤーの照合結果を更新できませんでした（「スキャンして比較」で読み直せます）: {ex.Message}")]);
+            return null;
+        }
+        finally
+        {
+            _recompareGate.Release();
+        }
     }
 
     /// <summary>バックグラウンドの照合に渡す用のコピー（照合中に UI スレッドから追加されても壊れないように）</summary>
@@ -682,9 +899,16 @@ public sealed class PlayerViewModel : ViewModelBase
         DeviceOnlyCount     = summary.DeviceOnlyCount;
         HasComparison       = true;
 
-        Rows.ReplaceAll(summary.Items.Select(i => new PlayerComparisonRowViewModel(i)));
+        // 照合し直してもチェックした曲の選択は保つ
+        var selectedPaths = new HashSet<string>(
+            Rows.Where(r => r.IsSelected).Select(r => r.Item.LocationPath), StringComparer.OrdinalIgnoreCase);
+        Rows.ReplaceAll(summary.Items.Select(i => new PlayerComparisonRowViewModel(i)
+        {
+            IsSelected = selectedPaths.Count > 0 && selectedPaths.Contains(i.LocationPath),
+        }));
         RowsView.Refresh();
         OnPropertiesChanged(nameof(VisibleCountText), nameof(ConnectedSummaryText), nameof(TransferCapacitySummary));
+        RebuildAlbums();
 
         if (updateStatusText)
         {
@@ -711,6 +935,8 @@ public sealed class PlayerViewModel : ViewModelBase
             return;
         }
 
+        // 全体をスキャンし直すので、それまでの転送の差分は不要になる
+        _deviceChanges = new DeviceFileChanges();
         BeginBusy();
         var cts = ReplaceCts();
         try
@@ -755,7 +981,6 @@ public sealed class PlayerViewModel : ViewModelBase
     private async Task TransferFromStorageToPcAsync(bool moveSource)
     {
         if (IsBusy || PullSourceStorage == null || _lastSummary == null) return;
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         if (string.IsNullOrWhiteSpace(PullDirectory))
         {
             var picked = Dialogs.PickFolder("保存先の PC フォルダを選択", null);
@@ -784,9 +1009,13 @@ public sealed class PlayerViewModel : ViewModelBase
                 return;
         }
 
+        using var reservation = FileReservations.TryReserve($"プレイヤーからの{verb}",
+            (moveSource ? FileAccessKind.Relocate : FileAccessKind.Read, DeviceKeysOf(tracks), null),
+            (FileAccessKind.Write, null, [PullDirectory]));
+        if (reservation == null) return;
+
         BeginBusy();
         var cts = ReplaceCts();
-        bool wasCancelled = false;
         try
         {
             _preferences.Save();
@@ -804,7 +1033,8 @@ public sealed class PlayerViewModel : ViewModelBase
                 progress,
                 cts.Token,
                 moveSource: moveSource,
-                fastDirectMove: FastDirectMove);
+                fastDirectMove: FastDirectMove,
+                changes: _deviceChanges);
 
             _appendLogs(res.Log);
             StatusText = $"{verb}完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
@@ -817,7 +1047,6 @@ public sealed class PlayerViewModel : ViewModelBase
         }
         catch (OperationCanceledException)
         {
-            wasCancelled = true;
             StatusText = $"{verb}を中断しました。";
         }
         finally
@@ -826,15 +1055,15 @@ public sealed class PlayerViewModel : ViewModelBase
             EndBusy();
         }
 
-        if (moveSource && !wasCancelled)
-            await ScanAndCompareAsync();
+        // プレイヤー全体は再スキャンせず、移動したファイルだけを照合結果に反映する
+        if (moveSource)
+            await RecompareWithDeviceChangesAsync();
     }
 
     private async Task TransferBetweenStoragesAsync(bool moveSource)
     {
         if (IsBusy || PullSourceStorage == null || TransferTargetStorage == null || _lastSummary == null) return;
         if (PullSourceStorage.Id == TransferTargetStorage.Id) return;
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
 
         var tracks = ResolvePullTargets(PullSourceStorage.Id);
         var verb = moveSource ? "直接移動" : "コピー";
@@ -857,9 +1086,12 @@ public sealed class PlayerViewModel : ViewModelBase
                 return;
         }
 
+        using var reservation = FileReservations.TryReserve($"ストレージ間の{verb}",
+            moveSource ? FileAccessKind.Relocate : FileAccessKind.Read, DeviceKeysOf(tracks));
+        if (reservation == null) return;
+
         BeginBusy();
         var cts = ReplaceCts();
-        bool wasCancelled = false;
         try
         {
             var progress = new Progress<DeviceTransferProgress>(p =>
@@ -876,7 +1108,8 @@ public sealed class PlayerViewModel : ViewModelBase
                 progress,
                 cts.Token,
                 moveSource: moveSource,
-                fastDirectMove: FastDirectMove);
+                fastDirectMove: FastDirectMove,
+                changes: _deviceChanges);
 
             _appendLogs(res.Log);
             StatusText = $"ストレージ間{verb}完了: 楽曲 {res.CopiedTracks:N0} / 付属 {res.CopiedCompanions:N0} / スキップ {res.Skipped:N0} / エラー {res.Failed:N0}";
@@ -885,7 +1118,6 @@ public sealed class PlayerViewModel : ViewModelBase
         }
         catch (OperationCanceledException)
         {
-            wasCancelled = true;
             StatusText = $"{verb}を中断しました。";
         }
         finally
@@ -894,8 +1126,8 @@ public sealed class PlayerViewModel : ViewModelBase
             EndBusy();
         }
 
-        if (!wasCancelled)
-            await ScanAndCompareAsync();
+        // プレイヤー全体は再スキャンせず、コピー・移動したファイルだけを照合結果に反映する
+        await RecompareWithDeviceChangesAsync();
     }
 
     private List<LibraryTrack> ApplyTransferExclusionFilters(IEnumerable<LibraryTrack> raw) =>
@@ -985,7 +1217,6 @@ public sealed class PlayerViewModel : ViewModelBase
         string? sourceDescription)
     {
         if (!CanEnqueueTransfer) return Task.CompletedTask;
-        if (!IsTransferring && _canStartExclusive != null && !_canStartExclusive()) return Task.CompletedTask;
 
         if (targets.Count == 0)
         {
@@ -1043,7 +1274,6 @@ public sealed class PlayerViewModel : ViewModelBase
     private Task ExecuteAutoSplitTransferAsync(List<LibraryTrack> targets, string? sourceDescription)
     {
         if (!CanEnqueueTransfer) return Task.CompletedTask;
-        if (!IsTransferring && _canStartExclusive != null && !_canStartExclusive()) return Task.CompletedTask;
 
         var activeStorages = Storages.Where(s => s.IsIncluded).Select(s => s.Storage).ToList();
         if (activeStorages.Count < 2)
@@ -1100,7 +1330,6 @@ public sealed class PlayerViewModel : ViewModelBase
         string? sourceDescription)
     {
         if (!CanEnqueueTransfer) return Task.CompletedTask;
-        if (!IsTransferring && _canStartExclusive != null && !_canStartExclusive()) return Task.CompletedTask;
 
         if (items.Count == 0)
         {
@@ -1148,6 +1377,11 @@ public sealed class PlayerViewModel : ViewModelBase
 
     private Task EnqueueAndRunTransferJobAsync(QueuedTransferJob job)
     {
+        // 転送するファイルを予約する。整理の MOVE やごみ箱送りなど、同じファイルを移動・削除する処理とだけ重ならないようにし、
+        // タグ書き込みなど他の処理とは並行して実行できる（同じファイルに触れる瞬間だけ順番を待つ）。
+        job.Reservation = ReserveJobFiles(job);
+        if (job.Reservation == null) return Task.CompletedTask;
+
         TransferQueue.Add(job);
         NotifyQueueChanged();
 
@@ -1167,7 +1401,6 @@ public sealed class PlayerViewModel : ViewModelBase
         IsTransferring = true;
         BeginBusy();
         var cts = ReplaceCts();
-        bool wasCancelled = false;
         int executedJobs = 0;
         int totalCopied = 0, totalComp = 0, totalSkip = 0, totalFail = 0;
         bool ranTagSync = false, ranNormalTransfer = false;
@@ -1179,6 +1412,7 @@ public sealed class PlayerViewModel : ViewModelBase
                 cts.Token.ThrowIfCancellationRequested();
                 var job = TransferQueue[0];
                 TransferQueue.RemoveAt(0);
+                _currentTransferJob?.ReleaseReservation(); // 終わったジョブのファイル予約を解除
                 _currentTransferJob = job;
                 NotifyQueueChanged();
                 executedJobs++;
@@ -1206,7 +1440,8 @@ public sealed class PlayerViewModel : ViewModelBase
                         progress,
                         cts.Token,
                         optimizeArtworkForDap: OptimizeArtworkForDap,
-                        maxArtworkSizePx: MaxArtworkSizePx);
+                        maxArtworkSizePx: MaxArtworkSizePx,
+                        changes: _deviceChanges);
                     _appendLogs(res.Log);
                     totalCopied += res.CopiedTracks;
                     totalComp   += res.CopiedCompanions;
@@ -1240,7 +1475,8 @@ public sealed class PlayerViewModel : ViewModelBase
                             progress,
                             cts.Token,
                             optimizeArtworkForDap: OptimizeArtworkForDap,
-                            maxArtworkSizePx: MaxArtworkSizePx);
+                            maxArtworkSizePx: MaxArtworkSizePx,
+                        changes: _deviceChanges);
                         _appendLogs(res.Log);
                         totalCopied += res.CopiedTracks;
                         totalComp   += res.CopiedCompanions;
@@ -1265,7 +1501,8 @@ public sealed class PlayerViewModel : ViewModelBase
                         CopyCompanions,
                         _getVerifyCopies(),
                         progress,
-                        cts.Token);
+                        cts.Token,
+                        changes: _deviceChanges);
                     _appendLogs(res.Log);
                     totalCopied += res.CopiedTracks;
                     totalComp   += res.CopiedCompanions;
@@ -1291,19 +1528,18 @@ public sealed class PlayerViewModel : ViewModelBase
         }
         catch (OperationCanceledException)
         {
-            wasCancelled = true;
-            TransferQueue.Clear();
+            ClearQueuedJobs();
             StatusText = "転送を中断しました。";
         }
         catch (Exception ex)
         {
-            wasCancelled = true;
-            TransferQueue.Clear();
+            ClearQueuedJobs();
             StatusText = $"転送中にエラーが発生しました: {ex.Message}";
             Dialogs.Error($"転送中にエラーが発生しました:\n{ex.Message}");
         }
         finally
         {
+            _currentTransferJob?.ReleaseReservation();
             _currentTransferJob = null;
             _isProcessingTransferQueue = false;
             IsTransferring = false;
@@ -1312,14 +1548,14 @@ public sealed class PlayerViewModel : ViewModelBase
             EndBusy();
         }
 
-        if (!wasCancelled && Storages.Any(s => s.IsIncluded))
-            await ScanAndCompareAsync();
+        // 照合には時間がかかるので、プレイヤー全体の再スキャンはしない（起動時・接続時と手動のときだけ）。
+        // 転送・置き換えたファイルだけを前回の照合結果に反映する（中断した場合もそれまでに終わった分は反映する）。
+        await RecompareWithDeviceChangesAsync();
     }
 
     private async Task TransferPlaylistAsync()
     {
         if (IsBusy || TransferTargetStorage == null) return;
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var picked = Dialogs.PickFile("DAP へ変換・転送するプレイリストを選択", "プレイリスト (*.m3u8;*.m3u)|*.m3u8;*.m3u|すべてのファイル (*.*)|*.*");
         if (string.IsNullOrWhiteSpace(picked)) return;
 
@@ -1368,6 +1604,9 @@ public sealed class PlayerViewModel : ViewModelBase
             EndBusy();
         }
     }
+
+    private static IEnumerable<string> DeviceKeysOf(IEnumerable<DeviceTrackFile> files) =>
+        files.SelectMany(t => t.CompanionPaths.Prepend(t.FullPath).Select(p => FileAccessGate.DeviceKey(t.StorageId, p)));
 
     private List<DeviceTrackFile> ResolvePullTargets(string sourceStorageId)
     {

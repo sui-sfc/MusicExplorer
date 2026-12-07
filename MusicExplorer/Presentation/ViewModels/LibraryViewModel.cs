@@ -6,6 +6,7 @@ using MusicExplorer.Domain;
 using MusicExplorer.Domain.Enums;
 using MusicExplorer.Presentation.Converters;
 using MusicExplorer.Presentation.Services;
+using MusicExplorer.Infrastructure;
 
 namespace MusicExplorer.Presentation.ViewModels;
 
@@ -266,7 +267,6 @@ public sealed class LibraryViewModel : ViewModelBase
     private Action? _openTagManagerTabCallback;
     private Func<Task>? _undoTagEditCallback;
     private Func<bool>? _canUndoTagEdit;
-    private Func<bool>? _canStartExclusive;
 
     private IReadOnlyList<LibraryTrack> _all = [];
     private List<LibraryItemViewModel> _filtered = [];
@@ -427,6 +427,7 @@ public sealed class LibraryViewModel : ViewModelBase
         ShowInExplorerCommand = new RelayCommand(ShowItemInExplorer, CanOpenItem);
         OpenLyricsCommand   = new RelayCommand(OpenLyrics, () => HasSelectedExternalLyrics);
         CopyPathCommand     = new RelayCommand(CopyItemPath, CanOpenItem);
+        InitCustomLyricsCommands();
     }
 
     public RangeObservableCollection<IReadOnlyList<LibraryItemViewModel>> Rows { get; } = [];
@@ -532,8 +533,7 @@ public sealed class LibraryViewModel : ViewModelBase
         Action openPlayerTabCallback,
         Action openTagManagerTabCallback,
         Func<Task> undoTagEditCallback,
-        Func<bool> canUndoTagEdit,
-        Func<bool> canStartExclusive)
+        Func<bool> canUndoTagEdit)
     {
         _player = player;
         _tagManager = tagManager;
@@ -543,7 +543,6 @@ public sealed class LibraryViewModel : ViewModelBase
         _openTagManagerTabCallback = openTagManagerTabCallback;
         _undoTagEditCallback = undoTagEditCallback;
         _canUndoTagEdit = canUndoTagEdit;
-        _canStartExclusive = canStartExclusive;
         OnPropertiesChanged(nameof(Player), nameof(TagManager), nameof(CanUndoTagEdit));
         CommandManager.InvalidateRequerySuggested();
     }
@@ -1741,6 +1740,143 @@ public sealed class LibraryViewModel : ViewModelBase
         else Shell.ShowInExplorer(item.CurrentPath);
     }
 
+
+    // ===== 自分で用意した歌詞ファイルを曲に設定する =====
+
+    private CustomLyricsService? _customLyrics;
+    private UndoService? _undoService;
+    private (string TrackPath, string RunId, string TrackTitle)? _lastCustomLyrics;
+    private bool _isSettingCustomLyrics;
+
+    public ICommand PickCustomLyricsCommand { get; private set; } = null!;
+    public ICommand UndoCustomLyricsCommand { get; private set; } = null!;
+
+    public bool CanUndoCustomLyrics => _lastCustomLyrics != null;
+    public string UndoCustomLyricsLabel => _lastCustomLyrics is { } l ? $"歌詞の設定を元に戻す（{l.TrackTitle}）" : "";
+
+    /// <summary>歌詞ファイルの設定と、その取り消しに使うサービスをつなぐ</summary>
+    public void ConnectCustomLyrics(CustomLyricsService customLyrics, UndoService undoService)
+    {
+        _customLyrics = customLyrics;
+        _undoService = undoService;
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private LibraryTrack? CustomLyricsTarget =>
+        HasMultipleSelection ? null : (_activeAlbumTrack?.Track ?? _selected?.Track) is { Exists: true } t ? t : null;
+
+    private void InitCustomLyricsCommands()
+    {
+        PickCustomLyricsCommand = new AsyncRelayCommand(PickCustomLyricsAsync,
+            () => _customLyrics != null && !_isSettingCustomLyrics && CustomLyricsTarget != null);
+        UndoCustomLyricsCommand = new AsyncRelayCommand(UndoCustomLyricsAsync,
+            () => _undoService != null && !_isSettingCustomLyrics && _lastCustomLyrics != null);
+    }
+
+    private async Task PickCustomLyricsAsync()
+    {
+        var track = CustomLyricsTarget;
+        if (_customLyrics == null || track == null) return;
+
+        var picked = Dialogs.PickFile($"「{track.Title}」に使う歌詞ファイルを選択",
+            "歌詞ファイル (*.lrc;*.txt;*.krc;*.srt;*.vtt)|*.lrc;*.txt;*.krc;*.srt;*.vtt|すべてのファイル (*.*)|*.*");
+        if (string.IsNullOrWhiteSpace(picked)) return;
+        if (!CustomLyricsService.IsSupported(picked))
+        {
+            Dialogs.Info("歌詞ファイルとして使えるのは .lrc（時間付き）/ .txt（テキスト）/ .krc / .srt / .vtt です。", "歌詞ファイルを選べません");
+            return;
+        }
+
+        var pickedFull = Path.GetFullPath(picked);
+        var existing = CustomLyricsService.ExistingLyricsFiles(track.CurrentPath)
+            .Where(p => !PathUtil.Comparer.Equals(Path.GetFullPath(p), pickedFull))
+            .ToList();
+        var target = CustomLyricsService.TargetPathFor(track.CurrentPath, picked);
+        var message = $"「{track.Title}」の歌詞に次のファイルを使いますか？\n\n{picked}\n\n曲の隣に「{Path.GetFileName(target)}」としてコピーします（選んだファイルはそのまま残ります）。";
+        if (existing.Count > 0)
+            message += $"\n\n今ある歌詞ファイル（{string.Join("、", existing.Select(Path.GetFileName))}）は削除せず退避フォルダへ移します。"
+                + "\nあとで「歌詞の設定を元に戻す」で元に戻せます。";
+        if (!Dialogs.Confirm(message, "歌詞ファイルの設定", warning: existing.Count > 0)) return;
+
+        // 歌詞ファイルを書き換えるので、同じフォルダを移動する処理などと重なる場合だけ止める
+        using var reservation = FileReservations.TryReserve("歌詞ファイルの設定", FileAccessKind.Write,
+            existing.Append(target).Append(picked));
+        if (reservation == null) return;
+
+        _isSettingCustomLyrics = true;
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            var backupRoot = Path.Combine(AppPaths.DataDirectory, "lyrics_backup");
+            var res = await _customLyrics.AttachAsync(track.CurrentPath, picked, backupRoot);
+            if (res.Unchanged)
+            {
+                Status = $"「{track.Title}」には同じ歌詞が設定済みです。";
+                return;
+            }
+
+            _lastCustomLyrics = (track.CurrentPath, res.RunId!, track.Title);
+            OnPropertiesChanged(nameof(CanUndoCustomLyrics), nameof(UndoCustomLyricsLabel));
+            Status = $"「{track.Title}」の歌詞を設定しました: {Path.GetFileName(res.LyricsPath)}"
+                + (res.MovedAway.Count > 0 ? $"（前の歌詞は {Path.GetDirectoryName(res.MovedAway[0])} へ退避）" : "");
+
+            await AfterLyricsFileChangedAsync(track.CurrentPath);
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"歌詞ファイルを設定できませんでした:\n{ex.Message}");
+        }
+        finally
+        {
+            _isSettingCustomLyrics = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private async Task UndoCustomLyricsAsync()
+    {
+        if (_undoService == null || _lastCustomLyrics is not { } last) return;
+        if (!Dialogs.Confirm($"「{last.TrackTitle}」の歌詞を、設定する前の状態に戻しますか？\n\n設定した歌詞ファイルは、その後に書き換えていなければ取り除き、退避した歌詞を元の場所へ戻します。",
+                "歌詞の設定を元に戻す"))
+            return;
+
+        _isSettingCustomLyrics = true;
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            var res = await _undoService.UndoAsync(last.RunId, outputRoot: null);
+            _lastCustomLyrics = null;
+            OnPropertiesChanged(nameof(CanUndoCustomLyrics), nameof(UndoCustomLyricsLabel));
+            Status = res.Failed == 0 && res.Skipped == 0
+                ? $"「{last.TrackTitle}」の歌詞を元に戻しました。"
+                : $"「{last.TrackTitle}」の歌詞を一部だけ元に戻しました（戻せなかったもの {res.Skipped + res.Failed} 件。詳しくはログを確認してください）。";
+            if (res.Failed > 0 || res.Skipped > 0)
+                Dialogs.Info(string.Join("\n", res.Log.Select(l => l.Message).Take(10)), "歌詞の設定を元に戻す");
+            await AfterLyricsFileChangedAsync(last.TrackPath);
+        }
+        catch (FileReservationConflictException ex)
+        {
+            Dialogs.Info(ex.Message, FileReservations.ConflictTitle);
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"歌詞を元に戻せませんでした:\n{ex.Message}");
+        }
+        finally
+        {
+            _isSettingCustomLyrics = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>歌詞ファイルが変わったあと: ライブラリを読み直し、プレイヤーにある曲は「PC で更新あり」として同期できるようにする</summary>
+    private async Task AfterLyricsFileChangedAsync(string trackPath)
+    {
+        await ReloadAsync();
+        _ = LoadActivePreviewAndLyricsAsync();
+        if (_player != null) await _player.RefreshComparisonAfterTagEditAsync([trackPath]);
+    }
+
     private void OpenLyrics()
     {
         var lp = (_activeAlbumTrack?.Track ?? _selected?.Track)?.LyricsFilePath;
@@ -2118,7 +2254,6 @@ public sealed class LibraryViewModel : ViewModelBase
     private async Task SaveTagsAsync()
     {
         if (_enrichment == null || _editTargets.Count == 0) return;
-        if (_canStartExclusive != null && !_canStartExclusive()) return;
         var changed = EditFields.Where(f => f.IsChanged).ToList();
         if (changed.Count == 0) return;
 

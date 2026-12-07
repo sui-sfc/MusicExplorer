@@ -218,6 +218,8 @@ public sealed class AtlMetadataExtractor : IMetadataExtractor
 
     public static MetadataExtractionResult ExtractOne(string path)
     {
+        // 書き込み中のファイルを読みかけの状態で読まないよう、そのファイルだけ順番を待つ
+        using var fileLock = FileAccessGate.Shared.Lock(path);
         try
         {
             var track = new Track(path);

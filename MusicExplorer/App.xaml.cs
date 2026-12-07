@@ -143,6 +143,7 @@ public partial class App : WpfApplication
         services.AddSingleton(_ => new StatsHistoryRepository(AppPaths.HistoryDatabase));
         services.AddSingleton(_ => new OperationJournal(AppPaths.HistoryDatabase));
         services.AddSingleton<UndoService>();
+        services.AddSingleton(sp => new CustomLyricsService(sp.GetRequiredService<OperationJournal>()));
         services.AddSingleton<LibraryService>();
         services.AddSingleton<IOrganizeUseCase, OrganizeUseCase>();
         services.AddSingleton<IDeviceProvider>(sp => new CompositeDeviceProvider(
