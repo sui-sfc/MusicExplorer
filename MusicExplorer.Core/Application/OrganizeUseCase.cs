@@ -640,6 +640,25 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         }
     }
 
+    /// <summary>空き容量の確認用に、書き込む予定のファイルを並べる</summary>
+    private static IEnumerable<PlannedTransfer> PlanTransfers(List<TrackAsset> targets, AppSettings s, bool move)
+    {
+        foreach (var a in targets)
+        {
+            if (a.Status != AssetStatus.Duplicate)
+                yield return new PlannedTransfer(a.SourcePath, a.OutputPath!, a.FileSize, move);
+            else if (!string.IsNullOrWhiteSpace(s.TrashDirectory))
+                yield return new PlannedTransfer(a.SourcePath, Path.Combine(s.TrashDirectory, a.FileName), a.FileSize, Move: true);
+        }
+        if (!s.IncludeAlbumCompanions) yield break;
+        var companions = targets
+            .Where(a => a.Status != AssetStatus.Duplicate)
+            .SelectMany(a => a.AlbumCompanions.Select(c => (File: c, Dir: Path.GetDirectoryName(a.OutputPath!)!)))
+            .DistinctBy(x => (x.File.FullPath, x.Dir));
+        foreach (var (file, dir) in companions)
+            yield return new PlannedTransfer(file.FullPath, Path.Combine(dir, file.FileName), file.FileSize, move);
+    }
+
     private async Task<int> TransferAsync(RunContext ctx, List<TrackAsset> active, CancellationToken ct)
     {
         var s = ctx.Settings;
@@ -649,6 +668,8 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         int done = 0, trashed = 0;
         long processedBytes = 0;
         int workers = Math.Clamp(s.MaxDegreeOfParallelism, 1, 8);
+
+        DiskSpace.EnsureEnough(PlanTransfers(targets, s, move));
 
         ctx.Add(LogEntry.Info($"{ModeLabel(s.Mode)} を開始します（{targets.Count:N0} 曲、同時 {workers} 件、コピー検証: {(s.VerifyCopies ? "あり" : "なし")}）"));
 

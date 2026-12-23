@@ -9,73 +9,10 @@ using MusicExplorer.Presentation.ViewModels;
 
 namespace MusicExplorer.Presentation.Converters;
 
-public sealed class StatusToBrushConverter : IValueConverter
-{
-    private static SolidColorBrush B(string hex)
-    {
-        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-        b.Freeze();
-        return b;
-    }
-
-    private static readonly SolidColorBrush Ok       = B("#2622C55E");
-    private static readonly SolidColorBrush Partial  = B("#2BEAB308");
-    private static readonly SolidColorBrush None     = B("#1A64748B");
-    private static readonly SolidColorBrush Dup      = B("#2BF97316");
-    private static readonly SolidColorBrush Done     = B("#3316A34A");
-    private static readonly SolidColorBrush Skip     = B("#260EA5E9");
-    private static readonly SolidColorBrush Filtered = B("#2264748B");
-    private static readonly SolidColorBrush Err      = B("#2EEF4444");
-
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
-    {
-        AssetStatus.MetadataOk      => Ok,
-        AssetStatus.PartialMetadata => Partial,
-        AssetStatus.NoMetadata      => None,
-        AssetStatus.Duplicate       => Dup,
-        AssetStatus.Processed       => Done,
-        AssetStatus.Skipped         => Skip,
-        AssetStatus.Filtered        => Filtered,
-        AssetStatus.Error           => Err,
-        _ => Brushes.Transparent,
-    };
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}
-
 public sealed class StatusToTextConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
         value is AssetStatus s ? TrackAssetViewModel.StatusText(s) : string.Empty;
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}
-
-public sealed class LogLevelToBrushConverter : IValueConverter
-{
-    private static SolidColorBrush B(string hex)
-    {
-        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-        b.Freeze();
-        return b;
-    }
-
-    private static readonly SolidColorBrush Debug   = B("#94A3B8");
-    private static readonly SolidColorBrush Info    = B("#1E293B");
-    private static readonly SolidColorBrush Success = B("#16A34A");
-    private static readonly SolidColorBrush Warning = B("#D97706");
-    private static readonly SolidColorBrush Error   = B("#EF4444");
-
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
-    {
-        LogLevel.Debug   => Debug,
-        LogLevel.Success => Success,
-        LogLevel.Warning => Warning,
-        LogLevel.Error   => Error,
-        _ => System.Windows.Application.Current?.TryFindResource("HeadingBrush") as Brush ?? Info,
-    };
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException();

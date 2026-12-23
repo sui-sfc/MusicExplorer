@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Media;
 
 namespace Explorer.Common.Wpf;
 
@@ -58,6 +59,62 @@ public sealed class FileSizeConverter : IValueConverter
         >= 1L << 10 => $"{bytes / 1024.0:F0} KB",
         _ => $"{bytes} B",
     };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+/// <summary>ファイル一覧の行の背景（ライト／ダークのどちらでも読めるように半透明にする）</summary>
+public sealed class StatusToBrushConverter : IValueConverter
+{
+    private static SolidColorBrush B(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+
+    private static readonly SolidColorBrush Ok       = B("#2622C55E");
+    private static readonly SolidColorBrush Partial  = B("#2BEAB308");
+    private static readonly SolidColorBrush None     = B("#1A64748B");
+    private static readonly SolidColorBrush Dup      = B("#2BF97316");
+    private static readonly SolidColorBrush Done     = B("#3316A34A");
+    private static readonly SolidColorBrush Skip     = B("#260EA5E9");
+    private static readonly SolidColorBrush Filtered = B("#2264748B");
+    private static readonly SolidColorBrush Err      = B("#2EEF4444");
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
+    {
+        AssetStatus.MetadataOk      => Ok,
+        AssetStatus.PartialMetadata => Partial,
+        AssetStatus.NoMetadata      => None,
+        AssetStatus.Duplicate       => Dup,
+        AssetStatus.Processed       => Done,
+        AssetStatus.Skipped         => Skip,
+        AssetStatus.Filtered        => Filtered,
+        AssetStatus.Error           => Err,
+        _ => Brushes.Transparent,
+    };
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+/// <summary>ログの文字色。配色を切り替えたときは一覧を更新して色を引き直す</summary>
+public sealed class LogLevelToBrushConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var key = value switch
+        {
+            LogLevel.Debug   => "MutedBrush",
+            LogLevel.Success => "SuccessTextBrush",
+            LogLevel.Warning => "WarningTextBrush",
+            LogLevel.Error   => "DangerTextBrush",
+            _ => "HeadingBrush",
+        };
+        return Application.Current?.TryFindResource(key) as Brush ?? SystemColors.ControlTextBrush;
+    }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException();

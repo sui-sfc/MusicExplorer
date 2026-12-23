@@ -249,6 +249,21 @@ public sealed class FileOperator : IFileOperator
         _createdDirs[dir] = 0;
     }
 
+    /// <summary>
+    /// 別ドライブへの移動の仕上げとして元ファイルを消す。消せなければ、記録に残らないコピーができないよう
+    /// 作ったコピーを片付けてからエラーにする。元ファイルが残っていると確かめられないときは、コピーを消さない。
+    /// </summary>
+    public static void DeleteMovedSource(string src, string copy, Action<string>? delete = null)
+    {
+        try { (delete ?? File.Delete)(src); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!File.Exists(src)) return;
+            TryDelete(copy);
+            throw new IOException($"元のファイルを削除できないため、移動を取りやめました（読み取り専用か、使用中の可能性があります）: {src}", ex);
+        }
+    }
+
     private async Task<FileOpResult> MoveCoreAsync(string src, string dest, bool verify,
         string? knownSourceHash, bool skipIdentical, bool fastCrossVolume, CancellationToken ct)
     {
@@ -262,7 +277,7 @@ public sealed class FileOperator : IFileOperator
                 ? await CopyFastNoHashAsync(src, dest, skipIdentical, ct).ConfigureAwait(false)
                 : await CopyCoreAsync(src, dest, verify: true, knownSourceHash, skipIdentical, flushToDisk: true, ct).ConfigureAwait(false);
             if (copied.Outcome == FileOpOutcome.Done)
-                File.Delete(src);
+                DeleteMovedSource(src, copied.Path);
             return copied;
         }
 

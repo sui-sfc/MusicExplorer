@@ -48,8 +48,10 @@ public sealed class UserPreferences
     /// <summary>ライブラリをアルバムごとに表示する（数千曲でも見やすいように既定でオン）</summary>
     public bool LibraryAlbumView { get; set; } = true;
 
-    /// <summary>ダークテーマを使用する</summary>
-    public bool DarkTheme { get; set; }
+    public ThemeChoice Theme { get; set; }
+    /// <summary>v1.5 以前の設定ファイルの読み込み用（ライト／ダークの選択を引き継ぐ）</summary>
+    [Newtonsoft.Json.JsonProperty]
+    private bool DarkTheme { set => Theme = value ? ThemeChoice.Dark : ThemeChoice.Light; }
 
     /// <summary>手動登録したオーディオプレイヤーのストレージ（内蔵・microSD 等）</summary>
     public List<Domain.Entities.RegisteredDeviceStorage> CustomDeviceStorages { get; set; } = [];

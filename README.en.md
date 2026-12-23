@@ -2,6 +2,8 @@
 
 [日本語](README.md) | **English**
 
+![Library](docs/images/07-library.png)
+
 A Windows desktop application that **safely organizes messy music collections into clean, deterministic folder hierarchies** using audio tags and technical specs (DSD / Hi-Res / Lossless / Lossy). Built on the same safety-first philosophy as [PhotoExplorer](https://github.com/sui-sfc/PhotoExplorer) (DRY_RUN first, never overwrite, SHA-256 verification, full SQLite operation journal & Undo, fast library browsing), with first-class support for **audiophile workflows** such as placing album cover art in the album folder, tracking/renaming/exporting lyrics files, and preserving CUE sheets, ripping logs, and booklets.
 
 ---
