@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 
-namespace MusicExplorer.Infrastructure;
+namespace Explorer.Common;
 
 /// <summary>SHA-256 によるファイルハッシュ計算</summary>
 public static class FileHasher

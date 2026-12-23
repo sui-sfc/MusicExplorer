@@ -1,4 +1,4 @@
-namespace MusicExplorer.Application;
+namespace Explorer.Common;
 
 public enum LogLevel { Debug, Info, Success, Warning, Error }
 

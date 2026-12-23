@@ -1,4 +1,4 @@
-namespace MusicExplorer.Domain.Enums;
+namespace Explorer.Common;
 
 /// <summary>実行モード</summary>
 public enum OperationMode

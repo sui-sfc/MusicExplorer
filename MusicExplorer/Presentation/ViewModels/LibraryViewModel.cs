@@ -1007,7 +1007,7 @@ public sealed class LibraryViewModel : ViewModelBase
         var nextAlbumKey = nextItems.Count == 1 ? primary?.Album?.Key : null;
         bool sameSingleAlbum = prevAlbumKey != null && string.Equals(prevAlbumKey, nextAlbumKey, StringComparison.OrdinalIgnoreCase);
         var prevCheckedPaths = sameSingleAlbum
-            ? AlbumTracks.Where(r => r.IsChecked).Select(r => r.Track.CurrentPath).ToHashSet(Infrastructure.PathUtil.Comparer)
+            ? AlbumTracks.Where(r => r.IsChecked).Select(r => r.Track.CurrentPath).ToHashSet(PathUtil.Comparer)
             : null;
         var prevActivePath = sameSingleAlbum ? _activeAlbumTrack?.Track.CurrentPath : null;
 
@@ -1073,7 +1073,7 @@ public sealed class LibraryViewModel : ViewModelBase
                 if (prevCheckedPaths != null && prevCheckedPaths.Contains(t.CurrentPath))
                     row.SetCheckedSilent(true);
                 AlbumTracks.Add(row);
-                if (prevActivePath != null && Infrastructure.PathUtil.PathEquals(t.CurrentPath, prevActivePath))
+                if (prevActivePath != null && PathUtil.PathEquals(t.CurrentPath, prevActivePath))
                     _activeAlbumTrack = row;
             }
         }
@@ -1137,7 +1137,7 @@ public sealed class LibraryViewModel : ViewModelBase
     {
         if (SelectedItems.Count == 0) return [];
         if (SelectedItems.Count == 1) return SelectedItems[0].Tracks.Where(t => t.Exists).ToList();
-        var seen = new HashSet<string>(Infrastructure.PathUtil.Comparer);
+        var seen = new HashSet<string>(PathUtil.Comparer);
         var result = new List<LibraryTrack>();
         foreach (var item in SelectedItems)
             foreach (var t in item.Tracks)

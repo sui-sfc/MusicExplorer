@@ -14,6 +14,8 @@
 - `*.Core/Application` … 整理ユースケース・ライブラリ・統計・Undo・CSV 出力・設定検証
 - `*/Presentation` … WPF（WPF UI）の ViewModel / View / Converter / Service
 - `*.Tests` … xUnit テスト（Linux でも実行可能）
+- `Common/` … 両アプリの共通ライブラリ（`Explorer.Common` と、WPF 用の `Explorer.Common.Wpf`）。**両リポジトリで中身を完全に同一にする**。
+  片方で変えたら `Common/` をフォルダごと相手側へコピーし、両方でテストを通す。片方のアプリだけに要る処理は入れない
 
 ### ファイルの対応表
 

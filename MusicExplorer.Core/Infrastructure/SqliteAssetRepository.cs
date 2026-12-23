@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Enums;
 using MusicExplorer.Domain.ValueObjects;
-using static MusicExplorer.Infrastructure.SqliteDb;
+using static Explorer.Common.SqliteDb;
 
 namespace MusicExplorer.Infrastructure;
 
