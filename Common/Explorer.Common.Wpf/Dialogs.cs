@@ -1,14 +1,18 @@
+using System.Reflection;
 using System.Windows;
 using Microsoft.Win32;
 
-namespace MusicExplorer.Presentation.Services;
+namespace Explorer.Common.Wpf;
 
 /// <summary>ダイアログ表示（メインウィンドウを親にする）</summary>
 public static class Dialogs
 {
-    private static Window? Owner => WpfApplication.Current?.MainWindow;
+    /// <summary>お知らせ・エラーの既定の見出し（アプリ名）</summary>
+    private static readonly string AppName = Assembly.GetEntryAssembly()?.GetName().Name ?? "Explorer";
 
-    /// <summary>自動操作（スクリーンショット作成など）用</summary>
+    private static Window? Owner => Application.Current?.MainWindow;
+
+    /// <summary>自動操作（スクリーンショット作成など）用。設定すると確認ダイアログを出さずにこの値で答える</summary>
     public static bool? AutoAnswer { get; set; }
 
     public static string? PickFolder(string title, string? initial)
@@ -18,9 +22,14 @@ public static class Dialogs
         return dlg.ShowDialog(Owner) == true ? dlg.FolderName : null;
     }
 
-    public static string? PickFile(string title, string filter)
+    public static string? PickFile(string title, string filter, string? initial = null)
     {
-        var dlg = new OpenFileDialog { Title = title, Filter = filter, Multiselect = false };
+        var dlg = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true };
+        if (!string.IsNullOrWhiteSpace(initial))
+        {
+            var dir = Directory.Exists(initial) ? initial : Path.GetDirectoryName(initial);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+        }
         return dlg.ShowDialog(Owner) == true ? dlg.FileName : null;
     }
 
@@ -34,15 +43,15 @@ public static class Dialogs
         AutoAnswer ?? Show(message, title, MessageBoxButton.YesNo, warning ? MessageBoxImage.Warning : MessageBoxImage.Question)
             == MessageBoxResult.Yes;
 
-    public static void Info(string message, string title = "MusicExplorer")
+    public static void Info(string message, string? title = null)
     {
-        if (AutoAnswer == null) Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+        if (AutoAnswer == null) Show(message, title ?? AppName, MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
-    public static void Error(string message, string title = "MusicExplorer")
+    public static void Error(string message, string? title = null)
     {
-        if (AutoAnswer == null) Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
-        else Console.Error.WriteLine($"[{title}] {message}");
+        if (AutoAnswer == null) Show(message, title ?? AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+        else Console.Error.WriteLine($"[{title ?? AppName}] {message}");
     }
 
     private static MessageBoxResult Show(string message, string title, MessageBoxButton buttons, MessageBoxImage icon) =>

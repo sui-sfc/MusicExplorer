@@ -1,6 +1,6 @@
 using System.Windows.Input;
 
-namespace MusicExplorer.Presentation.ViewModels;
+namespace Explorer.Common.Wpf;
 
 public sealed class RelayCommand : ICommand
 {
@@ -59,7 +59,7 @@ public sealed class AsyncRelayCommand : ICommand
         }
         catch (Exception ex)
         {
-            Services.Dialogs.Error($"エラーが発生しました:\n{ex.Message}");
+            Dialogs.Error($"エラーが発生しました:\n{ex.Message}");
         }
         finally
         {

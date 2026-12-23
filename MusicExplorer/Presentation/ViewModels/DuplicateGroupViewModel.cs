@@ -104,7 +104,7 @@ public sealed class DuplicateGroupViewModel : ViewModelBase
         GroupId = group.GroupId;
         CanChangeKept = allowChangeKept && group.Files.All(f =>
             f.Status != AssetStatus.Processed
-            && !(f.Status == AssetStatus.Duplicate && !string.IsNullOrEmpty(f.OutputPath) && !Infrastructure.PathUtil.PathEquals(f.SourcePath, f.OutputPath)));
+            && !(f.Status == AssetStatus.Duplicate && !string.IsNullOrEmpty(f.OutputPath) && !PathUtil.PathEquals(f.SourcePath, f.OutputPath)));
         Files = new ObservableCollection<DuplicateFileViewModel>(
             group.Files.Select(f => new DuplicateFileViewModel(this, f)));
     }

@@ -29,6 +29,13 @@ jobs:
       - name: テスト
         run: dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release --logger "console;verbosity=normal"
 
+      - name: 共通ライブラリ（Common/）が姉妹リポジトリと同じか確認
+        # 片方を先にマージしている間はずれるので、失敗にせず警告だけ出す
+        run: |
+          git clone -q --depth 1 https://github.com/sui-sfc/PhotoExplorer "$RUNNER_TEMP/sister"
+          git diff --no-index --stat "$RUNNER_TEMP/sister/Common" Common \
+            || echo "::warning::Common/ が PhotoExplorer の既定ブランチと異なります。もう片方にも反映してください。"
+
   windows:
     name: ビルド・テスト・発行 (Windows)
     runs-on: windows-latest

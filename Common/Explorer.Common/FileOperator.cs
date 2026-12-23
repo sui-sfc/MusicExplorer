@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 
-namespace MusicExplorer.Infrastructure;
+namespace Explorer.Common;
 
 public enum FileOpOutcome
 {
@@ -21,7 +21,8 @@ public interface IFileOperator
     Task<FileOpResult> CopyAsync(string sourcePath, string destPath, bool verify,
         string? knownSourceHash = null, CancellationToken cancellationToken = default);
 
-    /// <summary>移動する。同一内容のファイルが出力先にある場合は元ファイルを残して AlreadyExists を返す。</summary>
+    /// <summary>移動する。同一内容のファイルが出力先にある場合は元ファイルを残して AlreadyExists を返す。
+    /// <paramref name="fastCrossVolume"/> が true のとき、別ドライブ間の移動で検証・ディスク同期を省略する（自己責任）。</summary>
     Task<FileOpResult> MoveAsync(string sourcePath, string destPath, bool verify,
         string? knownSourceHash = null, CancellationToken cancellationToken = default, bool fastCrossVolume = false);
 
@@ -50,6 +51,11 @@ public interface IFileOperator
 public sealed class FileOperator : IFileOperator
 {
     private const int BufferSize = 1 << 20; // 1 MB
+    /// <summary>「本体のファイル名 + 拡張子」の名前になりうる付属ファイル（写真の XMP・曲の歌詞）</summary>
+    private static readonly HashSet<string> SidecarExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".xmp", ".lrc", ".txt", ".srt", ".vtt", ".krc",
+    };
     private readonly ConcurrentDictionary<string, byte> _createdDirs = new(PathUtil.Comparer);
 
     // 他の処理（タグ書き込み・転送など）が同じファイルを触っている間は、そのファイルだけ順番を待つ
@@ -485,6 +491,8 @@ public sealed class FileOperator : IFileOperator
 
     private static void CopyTimestamps(FileInfo source, string dest)
     {
+        // 作成日時を設定できない OS（Linux など）では SetCreationTimeUtc が更新日時を書き換えてしまうため、
+        // 作成日時は Windows でだけ、更新日時より先に設定する
         if (OperatingSystem.IsWindows())
             try { File.SetCreationTimeUtc(dest, source.CreationTimeUtc); } catch { }
         try { File.SetLastWriteTimeUtc(dest, source.LastWriteTimeUtc); } catch { }
@@ -496,8 +504,8 @@ public sealed class FileOperator : IFileOperator
         var name = Path.GetFileNameWithoutExtension(path);
         var ext = Path.GetExtension(path);
         var inner = Path.GetExtension(name);
-        // "01_Song.flac.lrc" のような二重拡張子は本体側の後ろに連番を付ける
-        if (Domain.AudioFormats.IsLyricsExtension(ext) && inner.Length is > 1 and <= 5)
+        // "IMG_1.CR3.xmp" や "01_Song.flac.lrc" のような二重拡張子は本体側の名前の後ろに連番を付ける
+        if (SidecarExtensions.Contains(ext) && inner.Length is > 1 and <= 5)
             return Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(name)}_{n:D3}{inner}{ext}");
         return Path.Combine(dir, $"{name}_{n:D3}{ext}");
     }

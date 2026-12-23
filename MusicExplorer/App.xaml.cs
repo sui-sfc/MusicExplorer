@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using MusicExplorer.Application;
+using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Services;
 using MusicExplorer.Infrastructure;
 using MusicExplorer.Presentation.ViewModels;
@@ -135,7 +136,7 @@ public partial class App : WpfApplication
         services.AddSingleton(_ => new MappingConfigProvider(MappingConfig.DefaultPath));
         services.AddSingleton<INormalizer>(sp => new Normalizer(sp.GetRequiredService<MappingConfigProvider>()));
         services.AddSingleton<IPathResolver, PathResolver>();
-        services.AddSingleton<IDuplicateDetector, DuplicateDetector>();
+        services.AddSingleton<IDuplicateDetector<TrackAsset>, DuplicateDetector>();
         services.AddSingleton<IFileScanner, FileScanner>();
         services.AddSingleton<IMetadataExtractor, AtlMetadataExtractor>();
         services.AddSingleton<IFileOperator, FileOperator>();

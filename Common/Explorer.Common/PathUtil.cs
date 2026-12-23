@@ -1,4 +1,4 @@
-namespace MusicExplorer.Infrastructure;
+namespace Explorer.Common;
 
 public static class PathUtil
 {

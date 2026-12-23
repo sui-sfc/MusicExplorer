@@ -1,10 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using MusicExplorer.Infrastructure;
 
-namespace MusicExplorer.Presentation.Services;
+namespace Explorer.Common.Wpf;
 
-/// <summary>エクスプローラー・既定プレイヤー・ごみ箱との連携</summary>
+/// <summary>エクスプローラー・既定のアプリ・ごみ箱との連携</summary>
 public static partial class Shell
 {
     public static void OpenFolder(string path)
@@ -46,7 +45,19 @@ public static partial class Shell
         }
         catch (Exception ex)
         {
-            Dialogs.Error($"この形式のファイルを再生・開ける既定のアプリが見つかりませんでした:\n{Path.GetFileName(filePath)}\n\n{ex.Message}");
+            Dialogs.Error($"この形式のファイルを開ける既定のアプリが見つかりませんでした:\n{Path.GetFileName(filePath)}\n\n{ex.Message}");
+        }
+    }
+
+    public static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error($"ブラウザーで開けませんでした:\n{url}\n\n{ex.Message}");
         }
     }
 
@@ -69,9 +80,9 @@ public static partial class Shell
     {
         if (!File.Exists(filePath)) throw new FileNotFoundException("ファイルが見つかりません", filePath);
 
-        // 転送やタグ書き込みなど他の処理がこのファイルを使っている間はごみ箱へ送らない（UI を止めないよう待たずに判定）
+        // 他の処理がこのファイルを使っている間はごみ箱へ送らない（UI を止めないよう待たずに判定）
         if (!FileAccessGate.Shared.TryLock([filePath], out var fileLock))
-            throw new IOException($"このファイルは他の処理（プレイヤー転送・タグ書き込みなど）で使用中のため、今はごみ箱へ送れません。処理の完了後にもう一度お試しください: {filePath}");
+            throw new IOException($"このファイルは他の処理で使用中のため、今はごみ箱へ送れません。処理の完了後にもう一度お試しください: {filePath}");
         using var _ = fileLock;
 
         var full = Path.GetFullPath(filePath);

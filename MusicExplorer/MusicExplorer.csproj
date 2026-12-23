@@ -11,7 +11,7 @@
     <AssemblyName>MusicExplorer</AssemblyName>
     <RootNamespace>MusicExplorer</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <Product>MusicExplorer</Product>
     <Description>タグ情報・音質スペックをもとに音楽ライブラリを安全に整理するツール</Description>
     <Authors>sui-sfc</Authors>
@@ -37,7 +37,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="Explorer.Common" />
+    <Using Include="Explorer.Common.Wpf" />
     <ProjectReference Include="..\MusicExplorer.Core\MusicExplorer.Core.csproj" />
+    <ProjectReference Include="..\Common\Explorer.Common.Wpf\Explorer.Common.Wpf.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace MusicExplorer.Presentation.ViewModels;
+namespace Explorer.Common.Wpf;
 
 public abstract class ViewModelBase : INotifyPropertyChanged
 {

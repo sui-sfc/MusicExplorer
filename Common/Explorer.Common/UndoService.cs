@@ -1,16 +1,20 @@
-using MusicExplorer.Infrastructure;
-
-namespace MusicExplorer.Application;
+namespace Explorer.Common;
 
 public sealed record UndoResult(int Restored, int Skipped, int Failed, IReadOnlyList<LogEntry> Log);
+
+/// <summary>「元に戻す」を行った実行に印を付ける実行履歴</summary>
+public interface IRunHistory
+{
+    void MarkUndone(string runId, DateTime at);
+}
 
 /// <summary>操作ジャーナルをもとに、ある実行で行ったコピー・移動・書き出し（ジャケット/歌詞）を取り消す</summary>
 public sealed class UndoService
 {
     private readonly OperationJournal _journal;
-    private readonly StatsHistoryRepository _history;
+    private readonly IRunHistory _history;
 
-    public UndoService(OperationJournal journal, StatsHistoryRepository history)
+    public UndoService(OperationJournal journal, IRunHistory history)
     {
         _journal = journal;
         _history = history;
@@ -61,6 +65,11 @@ public sealed class UndoService
                             restored++;
                             log.Add(LogEntry.Ok($"削除: {op.Destination}"));
                             if (outputRoot != null) PathUtil.DeleteEmptyParents(Path.GetDirectoryName(op.Destination), outputRoot);
+                            break;
+
+                        case OperationKind.CopySourceRemoved:
+                            skipped++;
+                            log.Add(LogEntry.Warn($"取り込み元から削除済みのため、取り込んだファイルは残しました: {op.Destination}"));
                             break;
 
                         case OperationKind.Move:
