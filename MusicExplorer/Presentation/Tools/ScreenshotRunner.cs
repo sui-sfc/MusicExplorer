@@ -108,6 +108,7 @@ internal static class ScreenshotRunner
             AppTheme.Set(ThemeChoice.Dark);
             await CaptureTab("LibraryTab", null, "09-library-dark", () => Settle(window, 1500));
             await CaptureTab("OrganizeTab", "LogSubTab", "10-log-dark");
+            await CaptureTab("TagManagerTab", null, "11-tags-dark");
         }
         catch (Exception ex)
         {
@@ -242,6 +243,11 @@ internal static class ScreenshotRunner
     {
         var size = new Size(window.ActualWidth, window.ActualHeight);
         var rtb = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+        // ウィンドウの背景（Mica）は画像に写らないので、テーマに合う色を先に塗る
+        var background = new DrawingVisual();
+        using (var dc = background.RenderOpen())
+            dc.DrawRectangle(AppTheme.IsDark ? new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)) : Brushes.White, null, new Rect(size));
+        rtb.Render(background);
         rtb.Render(window);
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(rtb));

@@ -476,7 +476,17 @@
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
                                 Padding="10,7" Margin="0,0,0,6">
                             <DockPanel LastChildFill="False">
-                                <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox Content="アルバムごとに表示" IsChecked="{Binding AlbumView}" Margin="0,0,10,0"
+                                              ToolTip="オンにするとアルバム一覧を基本表示にし、右ペインで選んだアルバムの収録曲をそのまま操作できます"/>
+                                    <TextBlock Text="大きさ" Style="{StaticResource FieldLabel}" Margin="0,0,6,0"/>
+                                    <Slider AutomationProperties.Name="サムネイルの大きさ" Width="90" Minimum="110" Maximum="280" Value="{Binding ThumbnailSize}" VerticalAlignment="Center"/>
+                                    <Button Content="CSV 保存" Style="{StaticResource SmallButton}" Margin="8,0,0,0" Command="{Binding ExportCsvCommand}"/>
+                                    <Button Content="再読込" Style="{StaticResource SmallButton}" Margin="6,0,0,0" Command="{Binding ReloadCommand}" ToolTip="F5"/>
+                                    <Button Content="キャッシュ削除" Style="{StaticResource LinkButton}" Margin="10,0,0,0" VerticalAlignment="Center"
+                                            Command="{Binding ClearCacheCommand}" ToolTip="ジャケットサムネイルキャッシュを削除します（楽曲やカバー本体は消えません）"/>
+                                </StackPanel>
+                                <WrapPanel VerticalAlignment="Center">
                                     <ui:Button Content="フォルダを読み込む" Appearance="Primary" Icon="{ui:SymbolIcon FolderOpen24}"
                                                Padding="11,5" Margin="0,0,6,2" Command="{Binding ImportFolderCommand}"
                                                ToolTip="音楽フォルダを選んでスキャン（ファイル変更なし）し、すぐにライブラリへ表示します"/>
@@ -505,16 +515,6 @@
                                         <TextBlock Text="{Binding Player.ConnectedSummaryText}" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
                                     </Border>
                                 </WrapPanel>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <CheckBox Content="アルバムごとに表示" IsChecked="{Binding AlbumView}" Margin="0,0,10,0"
-                                              ToolTip="オンにするとアルバム一覧を基本表示にし、右ペインで選んだアルバムの収録曲をそのまま操作できます"/>
-                                    <TextBlock Text="大きさ" Style="{StaticResource FieldLabel}" Margin="0,0,6,0"/>
-                                    <Slider AutomationProperties.Name="サムネイルの大きさ" Width="90" Minimum="110" Maximum="280" Value="{Binding ThumbnailSize}" VerticalAlignment="Center"/>
-                                    <Button Content="CSV 保存" Style="{StaticResource SmallButton}" Margin="8,0,0,0" Command="{Binding ExportCsvCommand}"/>
-                                    <Button Content="再読込" Style="{StaticResource SmallButton}" Margin="6,0,0,0" Command="{Binding ReloadCommand}" ToolTip="F5"/>
-                                    <Button Content="キャッシュ削除" Style="{StaticResource LinkButton}" Margin="10,0,0,0" VerticalAlignment="Center"
-                                            Command="{Binding ClearCacheCommand}" ToolTip="ジャケットサムネイルキャッシュを削除します（楽曲やカバー本体は消えません）"/>
-                                </StackPanel>
                             </DockPanel>
                         </Border>
 
@@ -1053,8 +1053,7 @@
                                                                         <ColumnDefinition Width="*"/>
                                                                     </Grid.ColumnDefinitions>
                                                                     <TextBlock Text="{Binding Key}" Foreground="{DynamicResource MutedBrush}"/>
-                                                                    <TextBox AutomationProperties.Name="{Binding Key}" Grid.Column="1" Text="{Binding Value, Mode=OneWay}" IsReadOnly="True" BorderThickness="0"
-                                                                             Background="Transparent" Padding="0" TextWrapping="Wrap"/>
+                                                                    <TextBox AutomationProperties.Name="{Binding Key}" Grid.Column="1" Text="{Binding Value, Mode=OneWay}" Style="{StaticResource SelectableText}"/>
                                                                 </Grid>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -1098,8 +1097,7 @@
                                                                     HorizontalAlignment="Center" Margin="0,6,0,0" FontSize="11.5"
                                                                     Command="{Binding OpenActionTargetInLyricsDownloaderCommand}"/>
                                                         </StackPanel>
-                                                        <TextBox AutomationProperties.Name="歌詞" Text="{Binding SelectedLyrics, Mode=OneWay}" IsReadOnly="True"
-                                                                 BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
+                                                        <TextBox AutomationProperties.Name="歌詞" Text="{Binding SelectedLyrics, Mode=OneWay}" Style="{StaticResource SelectableText}"
                                                                  VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
                                                                  FontFamily="Yu Gothic UI, Consolas" FontSize="12"
                                                                  Visibility="{Binding HasSelectedLyrics, Converter={StaticResource BoolToVis}}"/>

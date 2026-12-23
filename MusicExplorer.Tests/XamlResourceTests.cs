@@ -60,6 +60,17 @@ public partial class XamlResourceTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    [GeneratedRegex(@"<Style\s+TargetType=""(?<type>\w+)""\s+BasedOn=""\{StaticResource \{x:Type \k<type>\}\}""")]
+    private static partial Regex SelfBasedStyle();
+
+    /// <summary>App.xaml で自分自身の型を BasedOn にすると、WPF UI ではなく標準の見た目になり、ダークテーマで文字が読めなくなる</summary>
+    [Fact]
+    public void AppStyles_AreBasedOnNamedWpfUiStyles()
+    {
+        var text = File.ReadAllText(Path.Combine(RepoRoot(), "MusicExplorer", "App.xaml"));
+        Assert.Empty(SelfBasedStyle().Matches(text).Select(m => m.Value));
+    }
+
     [GeneratedRegex(@"<(?<tag>(?:ui:)?TextBox|ComboBox|DatePicker|Slider|ListBox|DataGrid|ProgressBar|CheckBox|Button|ui:Button)(?=[\s/>])(?:\s+[\w.:]+=""[^""]*"")*\s*/?>")]
     private static partial Regex ControlTag();
 

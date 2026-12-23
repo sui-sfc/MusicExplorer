@@ -42,12 +42,29 @@
                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
                 <Setter Property="TextWrapping" Value="Wrap"/>
             </Style>
-            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <!-- 自分自身のキーを BasedOn に指定すると WPF UI の見た目にならないので、名前で指定する -->
+            <Style TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
             </Style>
-            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+            <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
                 <Setter Property="Margin" Value="0,3,16,3"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <!-- 選択・コピーだけできる文字（入力欄の枠は出さない） -->
+            <Style x:Key="SelectableText" TargetType="TextBox">
+                <Setter Property="IsReadOnly" Value="True"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TextBox">
+                            <ScrollViewer x:Name="PART_ContentHost" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" Focusable="False"/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
             <Style x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="Padding" Value="12,5"/>
