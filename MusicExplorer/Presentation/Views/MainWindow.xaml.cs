@@ -38,7 +38,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         viewModel.OpenPlayerTabRequested += (_, _) => MainTabs.SelectedItem = PlayerTab;
         viewModel.OpenTagManagerTabRequested += (_, _) => MainTabs.SelectedItem = TagManagerTab;
         viewModel.OpenSettingsTabRequested += (_, _) => MainTabs.SelectedItem = SettingsTab;
-        viewModel.ThemeChanged += (_, dark) => App.ApplyTheme(dark);
 
         LibraryList.SizeChanged += (_, e) => _vm.Library.SetAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
         LibraryList.PreviewMouseDown += (_, _) => LibraryList.Focus();
@@ -125,6 +124,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             e.Handled = true;
             return;
         }
+
+        // 入力欄で実行したときも、入力したばかりの値を使う
+        if (e.Key is System.Windows.Input.Key.F5 or System.Windows.Input.Key.S or System.Windows.Input.Key.E
+            && (e.Key == System.Windows.Input.Key.F5 || mods == System.Windows.Input.ModifierKeys.Control))
+            FocusedInput.Commit();
 
         if (e.Key == System.Windows.Input.Key.F5 && mods == System.Windows.Input.ModifierKeys.None)
         {

@@ -102,6 +102,12 @@ internal static class ScreenshotRunner
                 if (window.FindName("OptionsExpander") is Expander exp) exp.IsExpanded = true;
                 await Settle(window, 600);
             });
+            await CaptureTab("SettingsTab", null, "05-settings");
+
+            // ダークテーマ（実行中に切り替えても色が残らないことの確認も兼ねる）
+            AppTheme.Set(ThemeChoice.Dark);
+            await CaptureTab("LibraryTab", null, "09-library-dark", () => Settle(window, 1500));
+            await CaptureTab("OrganizeTab", "LogSubTab", "10-log-dark");
         }
         catch (Exception ex)
         {

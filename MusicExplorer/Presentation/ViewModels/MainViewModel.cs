@@ -73,7 +73,6 @@ public sealed class MainViewModel : ViewModelBase
     private bool _useNoMetadataFolder;
     private string _noMetadataFolderName = "_Untagged";
     private bool _verboseLog;
-    private bool _isDarkTheme;
 
     // 実行状態・進捗
     private bool _isRunning;
@@ -115,7 +114,6 @@ public sealed class MainViewModel : ViewModelBase
     public event EventHandler? OpenPlayerTabRequested;
     public event EventHandler? OpenTagManagerTabRequested;
     public event EventHandler? OpenSettingsTabRequested;
-    public event EventHandler<bool>? ThemeChanged;
 
     public MainViewModel(
         IOrganizeUseCase useCase,
@@ -244,6 +242,11 @@ public sealed class MainViewModel : ViewModelBase
         StopCommand                 = new RelayCommand(Stop, () => IsRunning);
         StopAnyCommand              = new RelayCommand(StopAll, () => IsAnyTaskRunning);
         ToggleThemeCommand          = new RelayCommand(ToggleTheme);
+        AppTheme.Changed += () =>
+        {
+            OnPropertyChanged(nameof(ThemeButtonText));
+            LogView.Refresh(); // ログの文字色を引き直す
+        };
         OpenSettingsTabCommand      = new RelayCommand(() => OpenSettingsTabRequested?.Invoke(this, EventArgs.Empty));
         OpenPreferencesFileCommand  = new RelayCommand(OpenPreferencesFile);
         UndoLastRunCommand          = new AsyncRelayCommand(UndoLastRunAsync, CanUndoLastRun);
@@ -363,21 +366,20 @@ public sealed class MainViewModel : ViewModelBase
     public ICommand RecycleAllDuplicatesCommand { get; }
 
     // テーマ切替
-    public bool IsDarkTheme
+    public IReadOnlyList<KeyValuePair<ThemeChoice, string>> ThemeOptions => AppTheme.Options;
+    public ThemeChoice Theme
     {
-        get => _isDarkTheme;
+        get => Preferences.Theme;
         set
         {
-            if (SetField(ref _isDarkTheme, value))
-            {
-                OnPropertyChanged(nameof(ThemeButtonText));
-                Preferences.DarkTheme = value;
-                Preferences.Save();
-                ThemeChanged?.Invoke(this, value);
-            }
+            if (Preferences.Theme == value) return;
+            Preferences.Theme = value;
+            Preferences.Save();
+            OnPropertyChanged();
+            AppTheme.Set(value);
         }
     }
-    public string ThemeButtonText => IsDarkTheme ? "ライト表示" : "ダーク表示";
+    public string ThemeButtonText => AppTheme.IsDark ? "ライト表示" : "ダーク表示";
 
     // 全タブ共通アクティビティバー
     public bool IsAnyTaskRunning => IsRunning || Player.IsBusy || TagManager.IsBusy || Health.IsBusy || Library.IsSavingTags;
@@ -683,7 +685,7 @@ public sealed class MainViewModel : ViewModelBase
         Health.Stop();
     }
 
-    private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
+    private void ToggleTheme() => Theme = AppTheme.IsDark ? ThemeChoice.Light : ThemeChoice.Dark;
 
     /// <summary>ライブラリタブからフォルダを選んで直接スキャン（DRY_RUN）し、ライブラリへ登録して表示する</summary>
     public async Task ScanFolderToLibraryAsync()
@@ -1236,7 +1238,6 @@ public sealed class MainViewModel : ViewModelBase
         _useNoMetadataFolder      = p.UseNoMetadataFolder;
         _noMetadataFolderName     = string.IsNullOrWhiteSpace(p.NoMetadataFolderName) ? "_Untagged" : p.NoMetadataFolderName;
         _verboseLog               = p.VerboseLog;
-        _isDarkTheme              = p.DarkTheme;
     }
 
     public void SavePreferences()
@@ -1269,7 +1270,6 @@ public sealed class MainViewModel : ViewModelBase
         p.UseNoMetadataFolder      = UseNoMetadataFolder;
         p.NoMetadataFolderName     = NoMetadataFolderName;
         p.VerboseLog               = VerboseLog;
-        p.DarkTheme                = IsDarkTheme;
         p.Save();
     }
 }

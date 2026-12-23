@@ -227,4 +227,23 @@ public sealed class PersistenceTests
         Assert.Contains("\"So \"\"What\"\"\"", text);
         Assert.Contains("24bit-96kHz", text);
     }
+
+    [Theory]
+    [InlineData("{\"DarkTheme\":true}", ThemeChoice.Dark)]
+    [InlineData("{\"DarkTheme\":false}", ThemeChoice.Light)]
+    [InlineData("{}", ThemeChoice.System)]
+    public void Preferences_InheritsOldThemeSetting(string json, ThemeChoice expected)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"prefs_{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, json);
+            var prefs = UserPreferences.Load(path);
+            Assert.Equal(expected, prefs.Theme);
+            prefs.Save(path);
+            Assert.DoesNotContain("DarkTheme", File.ReadAllText(path));
+            Assert.Equal(expected, UserPreferences.Load(path).Theme);
+        }
+        finally { File.Delete(path); }
+    }
 }

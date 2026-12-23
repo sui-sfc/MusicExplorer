@@ -60,6 +60,31 @@ public partial class XamlResourceTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    [GeneratedRegex(@"<(?<tag>(?:ui:)?TextBox|ComboBox|DatePicker|Slider|ListBox|DataGrid|ProgressBar|CheckBox|Button|ui:Button)(?=[\s/>])(?:\s+[\w.:]+=""[^""]*"")*\s*/?>")]
+    private static partial Regex ControlTag();
+
+    [GeneratedRegex(@"\sContent=""(?:\{|[^""]{2})")]
+    private static partial Regex TextContent();
+
+    [GeneratedRegex(@"FontSize=""(?<size>[\d.]+)""")]
+    private static partial Regex FontSizeUsage();
+
+    /// <summary>見出しの付いていない入力欄や記号だけのボタンは、読み上げソフトで何の部品か分からない</summary>
+    [Fact]
+    public void Xaml_ControlsHaveAccessibleNames_AndTextIsNotTooSmall()
+    {
+        var file = Directory.EnumerateFiles(RepoRoot(), "MainWindow.xaml", SearchOption.AllDirectories).Single();
+        var text = File.ReadAllText(file);
+        var unnamed = ControlTag().Matches(text)
+            .Where(m => !m.Value.Contains("AutomationProperties.Name=", StringComparison.Ordinal)
+                        && !(m.Groups["tag"].Value is "Button" or "ui:Button" or "CheckBox" && TextContent().IsMatch(m.Value)))
+            .Select(m => m.Value);
+        Assert.Empty(unnamed);
+
+        Assert.DoesNotContain(FontSizeUsage().Matches(text),
+            m => double.Parse(m.Groups["size"].Value, System.Globalization.CultureInfo.InvariantCulture) < 11);
+    }
+
     private static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
