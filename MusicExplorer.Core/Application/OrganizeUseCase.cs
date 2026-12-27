@@ -671,7 +671,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
 
         DiskSpace.EnsureEnough(PlanTransfers(targets, s, move));
 
-        ctx.Add(LogEntry.Info($"{ModeLabel(s.Mode)} を開始します（{targets.Count:N0} 曲、同時 {workers} 件、コピー検証: {(s.VerifyCopies ? "あり" : "なし")}）"));
+        ctx.Add(LogEntry.Info($"{ModeLabel(s.Mode)}を開始します（{targets.Count:N0} 曲、同時 {workers} 件、コピー検証: {(s.VerifyCopies ? "あり" : "なし")}）"));
 
         var groups = targets
             .Select((a, index) => (a, index))
@@ -723,7 +723,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             ctx.Add(LogEntry.Info("移動後に空になった入力側のサブフォルダを片付けました。"));
         }
 
-        ctx.Report(RunPhase.Transferring, targets.Count, done, "", $"{ModeLabel(s.Mode)} 完了", force: true, processedBytes: processedBytes);
+        ctx.Report(RunPhase.Transferring, targets.Count, done, "", $"{ModeLabel(s.Mode)}が完了", force: true, processedBytes: processedBytes);
         return trashed;
     }
 

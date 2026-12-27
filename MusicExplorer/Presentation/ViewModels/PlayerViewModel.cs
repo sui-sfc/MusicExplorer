@@ -714,7 +714,7 @@ public sealed class PlayerViewModel : ViewModelBase
     public int DeviceOnlyCount     { get => _deviceOnlyCount;     private set => SetField(ref _deviceOnlyCount, value); }
 
     public string ConnectedSummaryText => Storages.Count == 0
-        ? "DAP 未接続"
+        ? "プレイヤー未接続"
         : HasComparison
             ? $"DAP 照合済 ({Storages.Count} ストレージ · 転送済 {TransferredCount:N0} 曲{(NeedsUpdateCount > 0 ? $" · タグ更新 {NeedsUpdateCount:N0} 曲" : "")})"
             : $"DAP 接続中 ({Storages.Count} ストレージ)";

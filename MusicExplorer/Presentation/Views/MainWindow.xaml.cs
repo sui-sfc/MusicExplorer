@@ -21,6 +21,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     public MainWindow(MainViewModel viewModel)
     {
         InitializeComponent();
+        // 詳細オプションを開いても、下の進捗と一覧が隠れない高さにする（入りきらない分はスクロール）
+        SizeChanged += (_, e) => OptionsScroll.MaxHeight = Math.Max(220, e.NewSize.Height - 540);
         _vm = viewModel;
         DataContext = viewModel;
 

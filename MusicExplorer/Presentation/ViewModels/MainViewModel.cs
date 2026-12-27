@@ -790,7 +790,7 @@ public sealed class MainViewModel : ViewModelBase
                 await Library.ReloadAsync();
 
             TaskbarState = result.TotalErrors > 0 ? TaskbarItemProgressState.Error : TaskbarItemProgressState.None;
-            StatusMessage = $"{OrganizeUseCase.ModeLabel(result.Mode)} 完了（{OrganizeUseCase.FormatElapsed(result.Elapsed)}）";
+            StatusMessage = $"{OrganizeUseCase.ModeLabel(result.Mode)}が完了しました（{OrganizeUseCase.FormatElapsed(result.Elapsed)}）";
         }
         catch (OperationCanceledException)
         {

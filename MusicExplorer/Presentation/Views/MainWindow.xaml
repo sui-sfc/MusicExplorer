@@ -33,7 +33,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <Border Grid.Column="1" Background="{DynamicResource BarTrackBrush}" Height="16" CornerRadius="3">
-                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" RenderTransformOrigin="0,0.5">
+                    <Border Background="{DynamicResource AccentFillColorDefaultBrush}" CornerRadius="3" RenderTransformOrigin="0,0.5">
                         <Border.RenderTransform>
                             <ScaleTransform ScaleX="{Binding Ratio}"/>
                         </Border.RenderTransform>
@@ -411,7 +411,7 @@
                     </StackPanel>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{Binding ActivityMessage}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <ProgressBar AutomationProperties.Name="進捗" Height="6" Margin="0,4,0,0" Foreground="{DynamicResource AccentBrush}"
+                        <ProgressBar AutomationProperties.Name="進捗" Height="6" Margin="0,4,0,0" Foreground="{DynamicResource AccentFillColorDefaultBrush}"
                                      IsIndeterminate="{Binding ActivityIsIndeterminate, Mode=OneWay}"
                                      Maximum="{Binding ActivityProgressTotal, Mode=OneWay}"
                                      Value="{Binding ActivityProgressValue, Mode=OneWay}"/>
@@ -483,7 +483,7 @@
                     <DockPanel DataContext="{Binding Library}">
 
                         <!-- 上段: よく使うものだけを 1 行に。細かい条件は「絞り込み」、たまに使う操作は「その他」に入れる -->
-                        <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                        <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,8,0,0">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <CheckBox Content="アルバムごとに表示" IsChecked="{Binding AlbumView}" Margin="0,0,12,4"
                                           ToolTip="オンにするとアルバム一覧を基本表示にし、右ペインで選んだアルバムの収録曲をそのまま操作できます"/>
@@ -1266,7 +1266,8 @@
                                     </StackPanel>
                                     <!-- 詳細オプション -->
                                     <Expander x:Name="OptionsExpander" Grid.Row="6" Grid.ColumnSpan="3" Header="詳細オプション" Margin="0,6,0,0">
-                                        <StackPanel Margin="4,6,0,0">
+                                        <ScrollViewer x:Name="OptionsScroll" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel Margin="4,6,12,0">
                                             <TextBlock Text="対象にする曲" Style="{StaticResource OptionHeader}" Margin="0,0,0,4"/>
                                             <StackPanel Margin="0,2">
                                                 <WrapPanel>
@@ -1381,6 +1382,7 @@
                                                 <Button Content="設定・データの保存フォルダを開く" Style="{StaticResource LinkButton}" Command="{Binding OpenDataFolderCommand}"/>
                                             </WrapPanel>
                                         </StackPanel>
+                                        </ScrollViewer>
                                     </Expander>
                                 </Grid>
 
@@ -1412,7 +1414,7 @@
                                         <TextBlock Text="{Binding ProgressPercentText}" FontWeight="Bold" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Grid>
-                                <ProgressBar AutomationProperties.Name="進捗" Height="8" Margin="0,6,0,4" Foreground="{DynamicResource AccentBrush}"
+                                <ProgressBar AutomationProperties.Name="進捗" Height="8" Margin="0,6,0,4" Foreground="{DynamicResource AccentFillColorDefaultBrush}"
                                              IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
                                              Maximum="{Binding ProgressTotal, Mode=OneWay}"
                                              Value="{Binding ProgressValue, Mode=OneWay}"/>
@@ -2122,13 +2124,19 @@
                                                 <ComboBox AutomationProperties.Name="アルバムで絞り込み" Width="330" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}" Margin="0,0,10,2"
                                                           IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="DisplayName"
                                                           ToolTip="アルバムを選ぶと下のテーブルに全曲の既存タグが一覧表示されます。ライブラリのアルバムを右クリック →「タグ整備・歌詞で開く」でも開けます"/>
-                                                <TextBlock Text="検索アルバム名:" Style="{StaticResource FieldLabel}"/>
-                                                <TextBox AutomationProperties.Name="検索するアルバム名" Width="190" Text="{Binding SearchAlbum, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
-                                                <TextBlock Text="アーティスト:" Style="{StaticResource FieldLabel}"/>
-                                                <TextBox AutomationProperties.Name="検索するアーティスト" Width="140" Text="{Binding SearchArtist, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
-                                                <TextBlock Text="品番:" Style="{StaticResource FieldLabel}"/>
-                                                <TextBox AutomationProperties.Name="品番" Width="110" Text="{Binding SearchCatalog, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,2"
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="検索アルバム名:" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox AutomationProperties.Name="検索するアルバム名" Width="190" Text="{Binding SearchAlbum, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="アーティスト:" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox AutomationProperties.Name="検索するアーティスト" Width="140" Text="{Binding SearchArtist, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,2"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="品番:" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox AutomationProperties.Name="品番" Width="110" Text="{Binding SearchCatalog, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,2"
                                                          ToolTip="例: LACM-14000 / SQEX-10500 / SVWC-70000"/>
+                                                </StackPanel>
                                             </WrapPanel>
                                             <WrapPanel Margin="0,2,0,4">
                                                 <ui:Button Content="MusicBrainz 検索（日本語優先）" Appearance="Primary" Icon="{ui:SymbolIcon Search24}"
@@ -2140,9 +2148,11 @@
                                                 <ui:Button Content="{Binding SelectedAlbumLyricsButtonText}" Icon="{ui:SymbolIcon CloudArrowDown24}" Padding="10,4" Margin="0,0,10,2"
                                                            Command="{Binding DownloadSelectedAlbumLyricsCommand}"
                                                            ToolTip="対象アルバムの未取得ボーカル曲の歌詞を LRCLIB から直接ダウンロードします"/>
-                                                <TextBlock Text="取得候補:" Style="{StaticResource FieldLabel}"/>
-                                                <ComboBox AutomationProperties.Name="取得候補" Width="380" ItemsSource="{Binding ReleaseCandidates}" SelectedItem="{Binding SelectedCandidate}"
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="取得候補:" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox AutomationProperties.Name="取得候補" Width="380" ItemsSource="{Binding ReleaseCandidates}" SelectedItem="{Binding SelectedCandidate}"
                                                           DisplayMemberPath="DisplaySummary" Margin="0,0,6,2"/>
+                                                </StackPanel>
                                                 <Button Content="取得・編集をクリア" Style="{StaticResource SmallButton}" Margin="0,0,0,2"
                                                         Command="{Binding ClearFetchedCreditsCommand}"
                                                         ToolTip="オンライン取得結果と未保存の手動編集をクリアし、ファイルの既存タグ表示に戻します"/>
@@ -2956,7 +2966,7 @@
 
                             <Border Style="{StaticResource ChartCard}" Visibility="{Binding Statistics.HasArtistTotals, Converter={StaticResource BoolToVis}}">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource SectionHeader}" Text="これまでに整理したアーティスト（コピー・移動 の累計）"/>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="これまでに整理したアーティスト（コピー・移動の累計）"/>
                                     <ItemsControl ItemsSource="{Binding Statistics.ArtistTotalsChart}" ItemTemplate="{StaticResource BarTemplate}"/>
                                 </StackPanel>
                             </Border>
