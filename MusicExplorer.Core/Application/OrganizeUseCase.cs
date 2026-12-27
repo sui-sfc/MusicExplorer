@@ -142,7 +142,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         if (writes && s.Mode == OperationMode.Move && (isInPlace || s.FastDirectMove))
         {
             var flags = new List<string>();
-            if (isInPlace) flags.Add("その場直接移動（In-place）");
+            if (isInPlace) flags.Add("そのまま移動（In-place）");
             if (s.FastDirectMove) flags.Add("高速直接移動（検証・ディスク同期省略・自己責任）");
             ctx.Add(LogEntry.Warn("高速オプション有効: " + string.Join(" / ", flags)));
         }
@@ -284,7 +284,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
 
         var summary = writes
             ? $"{(cancelled ? "中断" : "完了")}: {ModeLabel(s.Mode)} {processed:N0} 曲 / スキップ {skipped:N0} / 重複 {duplicates:N0}（退避 {trashed:N0}）/ 除外 {filteredOut:N0} / エラー {errors:N0}{extraText}  （{FormatElapsed(sw.Elapsed)}）"
-            : $"{(cancelled ? "中断" : "完了")}: DRY_RUN — 整理予定 {processed:N0} 曲 / 重複 {duplicates:N0} / 除外 {filteredOut:N0} / エラー {errors:N0}  （{FormatElapsed(sw.Elapsed)}）";
+            : $"{(cancelled ? "中断" : "完了")}（お試し）: 整理予定 {processed:N0} 曲 / 重複 {duplicates:N0} / 除外 {filteredOut:N0} / エラー {errors:N0}  （{FormatElapsed(sw.Elapsed)}）";
         ctx.Add(errors > 0 ? LogEntry.Warn(summary) : LogEntry.Ok(summary));
         ctx.Report(RunPhase.Completed, 1, 1, "", summary, force: true);
 
@@ -579,7 +579,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
     private static void LogDryRun(RunContext ctx, List<TrackAsset> active)
     {
         var s = ctx.Settings;
-        ctx.Add(LogEntry.Info("DRY_RUN: ファイルは一切変更しません。以下は実行した場合の予定です。"));
+        ctx.Add(LogEntry.Info("お試し: ファイルは一切変更しません。以下は実行した場合の予定です。"));
         foreach (var a in active)
         {
             if (a.Status == AssetStatus.Error) continue;
@@ -1129,7 +1129,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
 
     public static string ModeLabel(OperationMode mode) => mode switch
     {
-        OperationMode.DryRun => "DRY_RUN",
+        OperationMode.DryRun => "お試し",
         OperationMode.Copy   => "コピー",
         OperationMode.Move   => "移動",
         _ => mode.ToString(),

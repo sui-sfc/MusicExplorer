@@ -1005,7 +1005,7 @@ public sealed class PlayerViewModel : ViewModelBase
                 : "\n※既存ファイルは上書きしません。";
             if (!Dialogs.Confirm(
                 $"{PullSourceStorage.DeviceName}（{PullSourceStorage.StorageName}）から {tracks.Count:N0} 曲を PC へ{verb}しますか？\n\n保存先: {PullDirectory}{warningNote}",
-                $"ストレージからの{verb}確認", warning: moveSource))
+                $"ストレージからの{verb}確認", warning: moveSource, action: $"{verb}する"))
                 return;
         }
 
@@ -1082,7 +1082,7 @@ public sealed class PlayerViewModel : ViewModelBase
                 : "（既存ファイルは上書きしません）";
             if (!Dialogs.Confirm(
                 $"{PullSourceStorage.FullLabel}\n  ↓\n{TransferTargetStorage.FullLabel}\n\n{tracks.Count:N0} 曲を{verb}しますか？{warningNote}",
-                $"ストレージ間{verb}の確認", warning: moveSource))
+                $"ストレージ間{verb}の確認", warning: moveSource, action: $"{verb}する"))
                 return;
         }
 
@@ -1250,7 +1250,7 @@ public sealed class PlayerViewModel : ViewModelBase
             if (!Dialogs.Confirm(
                 $"{header}を{actionPhrase}\n（{string.Join(" / ", optParts)}）{capWarning}",
                 IsTransferring ? "転送キューへ追加" : "プレイヤーへの転送確認",
-                warning: capWarning.Length > 0))
+                warning: capWarning.Length > 0, action: IsTransferring ? "キューに追加" : "転送する"))
                 return Task.CompletedTask;
         }
 
@@ -1311,7 +1311,7 @@ public sealed class PlayerViewModel : ViewModelBase
             if (!Dialogs.Confirm(
                 $"空き容量をもとに {header}を{actionPhrase}\n\n{string.Join("\n", lines)}{overflowNote}",
                 IsTransferring ? "自動振り分けをキューへ追加" : "空き容量自動振り分け転送の確認",
-                warning: overflow > 0))
+                warning: overflow > 0, action: IsTransferring ? "キューに追加" : "転送する"))
                 return Task.CompletedTask;
         }
 
@@ -1361,7 +1361,7 @@ public sealed class PlayerViewModel : ViewModelBase
             if (!Dialogs.Confirm(
                 $"{header}をプレイヤー上の既存ファイルへ同期（置換）しますか？\n" +
                 $"（連番ファイルは作らず、新しいファイルを書き込んで確認してから差し替えます）{backupNote}{queueNote}",
-                "タグ更新のプレイヤー同期確認", warning: mtpFiles > 0))
+                "タグ更新のプレイヤー同期確認", warning: mtpFiles > 0, action: "同期する"))
                 return Task.CompletedTask;
         }
 

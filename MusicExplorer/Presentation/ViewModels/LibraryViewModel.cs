@@ -649,6 +649,18 @@ public sealed class LibraryViewModel : ViewModelBase
     public bool HasDeviceComparison     => _deviceSummary != null;
     public bool IsEmptyLibrary          => _loaded && _all.Count == 0;
 
+    /// <summary>「絞り込み」の中で効いている条件の数（検索欄は常に見えているので数えない）</summary>
+    private int ActiveFilterCount => new[]
+    {
+        _artist?.Value != null, _album?.Value != null, _genre?.Value != null, _series?.Value != null,
+        _quality?.Value != null, _format?.Value != null, _rating is { Value: > 0 }, HasDeviceComparison && _deviceFilter != DeviceFilters[0],
+        !string.IsNullOrWhiteSpace(_yearFromText) || !string.IsNullOrWhiteSpace(_yearToText),
+        _onlyWithLyrics, _onlyWithoutLyrics, _onlyWithoutArtwork, _hideOffVocal, _includeDuplicates, _includeMissing,
+    }.Count(on => on);
+
+    public string FilterButtonText => ActiveFilterCount is > 0 and var n ? $"絞り込み（{n}）" : "絞り込み";
+    public bool HasActiveFilter    => ActiveFilterCount > 0 || !string.IsNullOrEmpty(_search);
+
     public string YearFilterError
     {
         get
@@ -997,8 +1009,8 @@ public sealed class LibraryViewModel : ViewModelBase
         if (promptUnsaved && HasUnsavedTagEdits && (_prefs?.ConfirmOnUnsavedTagDiscard ?? true))
         {
             if (!Dialogs.Confirm(
-                "編集中のタグが未保存です。\nこのまま別の曲・アルバムへ切り替えると編集内容は破棄されます。続けますか？",
-                "未保存のタグ変更", warning: true))
+                "編集中のタグが未保存です。\nこのまま別の曲・アルバムへ切り替えると編集内容は破棄されます。",
+                "未保存のタグ変更", warning: true, action: "変更を破棄"))
                 return false;
         }
 
@@ -1035,8 +1047,8 @@ public sealed class LibraryViewModel : ViewModelBase
         if (promptUnsaved && HasUnsavedTagEdits && (_prefs?.ConfirmOnUnsavedTagDiscard ?? true))
         {
             if (!Dialogs.Confirm(
-                "編集中のタグが未保存です。\nこのまま別の曲へ切り替えると編集内容は破棄されます。続けますか？",
-                "未保存のタグ変更", warning: true))
+                "編集中のタグが未保存です。\nこのまま別の曲へ切り替えると編集内容は破棄されます。",
+                "未保存のタグ変更", warning: true, action: "変更を破棄"))
                 return;
         }
         _activeAlbumTrack = value;
@@ -1435,6 +1447,8 @@ public sealed class LibraryViewModel : ViewModelBase
         OnPropertiesChanged(
             nameof(HasTracks),
             nameof(IsEmptyLibrary),
+            nameof(FilterButtonText),
+            nameof(HasActiveFilter),
             nameof(VisibleMissingLyricsCount),
             nameof(HasVisibleMissingLyrics),
             nameof(VisibleLyricsDownloadLabel));
@@ -1697,7 +1711,7 @@ public sealed class LibraryViewModel : ViewModelBase
     private void ClearCache()
     {
         var bytes = ArtworkLoader.DiskCacheBytes();
-        if (!Dialogs.Confirm($"ジャケット画像のサムネイルキャッシュ（{FileSizeConverter.Format(bytes)}）を削除しますか？\n（楽曲やジャケット本体は消えません）", "キャッシュの削除"))
+        if (!Dialogs.Confirm($"ジャケット画像のサムネイルキャッシュ（{FileSizeConverter.Format(bytes)}）を削除しますか？\n（楽曲やジャケット本体は消えません）", "キャッシュの削除", action: "削除する"))
             return;
         ArtworkLoader.ClearDiskCache();
         Status = "サムネイルキャッシュを削除しました";
@@ -1796,7 +1810,7 @@ public sealed class LibraryViewModel : ViewModelBase
         if (existing.Count > 0)
             message += $"\n\n今ある歌詞ファイル（{string.Join("、", existing.Select(Path.GetFileName))}）は削除せず退避フォルダへ移します。"
                 + "\nあとで「歌詞の設定を元に戻す」で元に戻せます。";
-        if (!Dialogs.Confirm(message, "歌詞ファイルの設定", warning: existing.Count > 0)) return;
+        if (!Dialogs.Confirm(message, "歌詞ファイルの設定", warning: existing.Count > 0, action: "設定する")) return;
 
         // 歌詞ファイルを書き換えるので、同じフォルダを移動する処理などと重なる場合だけ止める
         using var reservation = FileReservations.TryReserve("歌詞ファイルの設定", FileAccessKind.Write,
@@ -1837,7 +1851,7 @@ public sealed class LibraryViewModel : ViewModelBase
     {
         if (_undoService == null || _lastCustomLyrics is not { } last) return;
         if (!Dialogs.Confirm($"「{last.TrackTitle}」の歌詞を、設定する前の状態に戻しますか？\n\n設定した歌詞ファイルは、その後に書き換えていなければ取り除き、退避した歌詞を元の場所へ戻します。",
-                "歌詞の設定を元に戻す"))
+                "歌詞の設定を元に戻す", action: "元に戻す"))
             return;
 
         _isSettingCustomLyrics = true;
@@ -2272,8 +2286,8 @@ public sealed class LibraryViewModel : ViewModelBase
         var summary = string.Join("、", changed.Select(f => $"{f.Label}: {(string.IsNullOrWhiteSpace(f.Value) ? "（空欄）" : f.Value.Trim())}"));
         if ((_prefs?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm(
                 $"{_editTargets.Count:N0} 曲のタグを書き換えます。\n\n{summary}\n\n" +
-                "書き換え前のタグは保存されるため、「タグ変更を元に戻す」から復元できます。続けますか？",
-                "タグの書き換え"))
+                "書き換え前のタグは保存されるため、「タグ変更を元に戻す」から復元できます。",
+                "タグの書き換え", action: "書き換える"))
             return;
 
         var patch = new Domain.Entities.TagPatch

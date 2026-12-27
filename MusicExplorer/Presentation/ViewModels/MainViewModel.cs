@@ -79,7 +79,7 @@ public sealed class MainViewModel : ViewModelBase
     private bool _isIndeterminate;
     private double _progressTotal = 1;
     private double _progressValue;
-    private string _progressMessage = "待機中";
+    private string _progressMessage = "";
     private string _currentFile = string.Empty;
     private string _elapsedText = string.Empty;
     private string _etaText = string.Empty;
@@ -113,7 +113,6 @@ public sealed class MainViewModel : ViewModelBase
     public event EventHandler? OpenOrganizeTabRequested;
     public event EventHandler? OpenPlayerTabRequested;
     public event EventHandler? OpenTagManagerTabRequested;
-    public event EventHandler? OpenSettingsTabRequested;
 
     public MainViewModel(
         IOrganizeUseCase useCase,
@@ -241,13 +240,10 @@ public sealed class MainViewModel : ViewModelBase
         StartCommand                = new AsyncRelayCommand(StartAsync, () => !IsRunning);
         StopCommand                 = new RelayCommand(Stop, () => IsRunning);
         StopAnyCommand              = new RelayCommand(StopAll, () => IsAnyTaskRunning);
-        ToggleThemeCommand          = new RelayCommand(ToggleTheme);
         AppTheme.Changed += () =>
         {
-            OnPropertyChanged(nameof(ThemeButtonText));
             LogView.Refresh(); // ログの文字色を引き直す
         };
-        OpenSettingsTabCommand      = new RelayCommand(() => OpenSettingsTabRequested?.Invoke(this, EventArgs.Empty));
         OpenPreferencesFileCommand  = new RelayCommand(OpenPreferencesFile);
         UndoLastRunCommand          = new AsyncRelayCommand(UndoLastRunAsync, CanUndoLastRun);
         UndoRunCommand              = new AsyncRelayCommand(UndoSpecificRunAsync, p => !IsRunning && p is RunHistoryItem { CanUndo: true });
@@ -338,8 +334,6 @@ public sealed class MainViewModel : ViewModelBase
     public ICommand StartCommand { get; }
     public ICommand StopCommand { get; }
     public ICommand StopAnyCommand { get; }
-    public ICommand ToggleThemeCommand { get; }
-    public ICommand OpenSettingsTabCommand { get; }
     public ICommand OpenPreferencesFileCommand { get; }
     public ICommand UndoLastRunCommand { get; }
     public ICommand UndoRunCommand { get; }
@@ -379,7 +373,6 @@ public sealed class MainViewModel : ViewModelBase
             AppTheme.Set(value);
         }
     }
-    public string ThemeButtonText => AppTheme.IsDark ? "ライト表示" : "ダーク表示";
 
     // 全タブ共通アクティビティバー
     public bool IsAnyTaskRunning => IsRunning || Player.IsBusy || TagManager.IsBusy || Health.IsBusy || Library.IsSavingTags;
@@ -467,9 +460,9 @@ public sealed class MainViewModel : ViewModelBase
 
     public string StartButtonText => OperationMode switch
     {
-        OperationMode.DryRun => "DRY_RUN を実行",
-        OperationMode.Copy   => "COPY を実行",
-        OperationMode.Move   => "MOVE を実行",
+        OperationMode.DryRun => "お試しで実行",
+        OperationMode.Copy   => "コピーを実行",
+        OperationMode.Move   => "移動を実行",
         _ => "実行",
     };
 
@@ -685,8 +678,6 @@ public sealed class MainViewModel : ViewModelBase
         Health.Stop();
     }
 
-    private void ToggleTheme() => Theme = AppTheme.IsDark ? ThemeChoice.Light : ThemeChoice.Dark;
-
     /// <summary>ライブラリタブからフォルダを選んで直接スキャン（DRY_RUN）し、ライブラリへ登録して表示する</summary>
     public async Task ScanFolderToLibraryAsync()
     {
@@ -730,8 +721,8 @@ public sealed class MainViewModel : ViewModelBase
                 ? "\n※「高速直接移動（検証・ディスク同期省略・自己責任）」が有効です。"
                 : "";
             if (!Dialogs.Confirm(
-                $"MOVE モードで実行します。\n元の場所からファイルが直接移動されます。{fastNote}\n\n入力: {settings.InputDirectory}\n保存先: {settings.OutputDirectory}\n\n実行しますか？",
-                "MOVE モードの確認", warning: true))
+                $"曲を保存先へ移動します。元の場所からはなくなります。{fastNote}\n\n入力: {settings.InputDirectory}\n保存先: {settings.OutputDirectory}\n\n実行後でも「元に戻す」で取り消せます。",
+                "曲を移動しますか？", warning: true, action: "移動する"))
                 return;
         }
 
@@ -951,7 +942,7 @@ public sealed class MainViewModel : ViewModelBase
         if (param is not RunHistoryItem item || !item.CanUndo || item.Record.RunId == null) return;
         if (!Dialogs.Confirm(
             $"実行（{item.RunAt} / {item.Mode} / 操作 {item.Record.OperationCount:N0} 件）を元に戻しますか？\n\n・コピーおよび自動書き出ししたファイルは、内容が変わっていないものだけ削除されます\n・移動したファイルは元の場所へ戻されます",
-            "元に戻す確認", warning: true))
+            "元に戻しますか？", warning: true, action: "元に戻す"))
             return;
 
         IsRunning = true;
@@ -989,7 +980,7 @@ public sealed class MainViewModel : ViewModelBase
         {
             IsRunning = false;
             IsIndeterminate = false;
-            ProgressMessage = "待機中";
+            ProgressMessage = "";
             TaskbarState = TaskbarItemProgressState.None;
             _cts?.Dispose();
             _cts = null;
@@ -1093,7 +1084,7 @@ public sealed class MainViewModel : ViewModelBase
     private void ClearHistory()
     {
         // 「元に戻す」に必要なジャーナルを消す操作なので、設定に関係なく必ず確認する
-        if (!Dialogs.Confirm("これまでの実行履歴と操作ジャーナルをすべて削除しますか？\n（削除すると過去の実行を「元に戻す」ことはできなくなります）", "履歴の削除", warning: true))
+        if (!Dialogs.Confirm("これまでの実行履歴と操作ジャーナルをすべて削除しますか？\n（削除すると過去の実行を「元に戻す」ことはできなくなります）", "履歴の削除", warning: true, action: "削除する"))
             return;
         _history.ClearHistory();
         Statistics.LoadHistory(_history);
@@ -1147,7 +1138,7 @@ public sealed class MainViewModel : ViewModelBase
             AssetsView.Refresh();
             OnPropertyChanged(nameof(DuplicateSummary));
             CommandManager.InvalidateRequerySuggested();
-            StatusMessage = $"残すファイルを変更しました（次回の COPY / MOVE に反映されます）: {file.FileName}";
+            StatusMessage = $"残すファイルを変更しました（次回の コピー・移動 に反映されます）: {file.FileName}";
         }
     }
 
@@ -1155,7 +1146,7 @@ public sealed class MainViewModel : ViewModelBase
     {
         if (param is not DuplicateFileViewModel file || !file.CanRecycle) return;
         if (Preferences.ConfirmBeforeDestructiveOperation
-            && !Dialogs.Confirm($"次の重複ファイルを Windows のごみ箱へ送りますか？\n\n{file.Path}", "ごみ箱へ移動"))
+            && !Dialogs.Confirm($"次の重複ファイルを Windows のごみ箱へ送りますか？\n\n{file.Path}", "ごみ箱へ移動", action: "ごみ箱へ送る"))
             return;
         using var reservation = FileReservations.TryReserve("重複のごみ箱移動", FileAccessKind.Relocate, [file.Path]);
         if (reservation == null) return;
@@ -1175,7 +1166,7 @@ public sealed class MainViewModel : ViewModelBase
         var targets = DuplicateGroups.SelectMany(g => g.Files).Where(f => f.CanRecycle).ToList();
         if (targets.Count == 0) return;
         if (Preferences.ConfirmBeforeDestructiveOperation
-            && !Dialogs.Confirm($"余分な重複ファイル {targets.Count:N0} 件をすべて Windows のごみ箱へ送りますか？\n（ごみ箱から元に戻せます）", "重複をごみ箱へ", warning: true))
+            && !Dialogs.Confirm($"余分な重複ファイル {targets.Count:N0} 件をすべて Windows のごみ箱へ送りますか？\n（ごみ箱から元に戻せます）", "重複をごみ箱へ", warning: true, action: "ごみ箱へ送る"))
             return;
         using var reservation = FileReservations.TryReserve("重複のごみ箱移動", FileAccessKind.Relocate, targets.Select(t => t.Path));
         if (reservation == null) return;

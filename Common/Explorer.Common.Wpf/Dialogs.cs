@@ -39,9 +39,22 @@ public static class Dialogs
         return dlg.ShowDialog(Owner) == true ? dlg.FileName : null;
     }
 
-    public static bool Confirm(string message, string title = "確認", bool warning = false) =>
-        AutoAnswer ?? Show(message, title, MessageBoxButton.YesNo, warning ? MessageBoxImage.Warning : MessageBoxImage.Question)
-            == MessageBoxResult.Yes;
+    /// <param name="action">実行するボタンの文言（「移動する」など、起きることを動詞で書く）</param>
+    public static bool Confirm(string message, string title = "確認", bool warning = false, string action = "続ける")
+    {
+        if (AutoAnswer is { } answer) return answer;
+        var dialog = new ConfirmDialog(message, title, action, warning);
+        if (Owner is { IsVisible: true } owner)
+        {
+            dialog.Owner = owner;
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+        else
+        {
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+        return dialog.ShowDialog() == true;
+    }
 
     public static void Info(string message, string? title = null)
     {

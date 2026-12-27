@@ -6,18 +6,14 @@ using System.Windows.Media;
 
 namespace Explorer.Common.Wpf;
 
-public sealed class OperationModeDisplayConverter : IValueConverter
+/// <summary>ラジオボタン用。値（列挙型）の名前が ConverterParameter と同じなら true</summary>
+public sealed class EnumToBoolConverter : IValueConverter
 {
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value switch
-    {
-        OperationMode.DryRun => "DRY_RUN（確認だけ・変更しない）",
-        OperationMode.Copy   => "COPY（コピー・元は残す）",
-        OperationMode.Move   => "MOVE（移動・元から消える）",
-        _ => value?.ToString() ?? string.Empty,
-    };
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value?.ToString() == parameter as string;
 
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        => throw new NotSupportedException();
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is true ? Enum.Parse(targetType, (string)parameter) : Binding.DoNothing;
 }
 
 /// <summary>

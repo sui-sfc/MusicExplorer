@@ -436,7 +436,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
         if ((_preferences?.ConfirmBeforeDestructiveOperation ?? true) && !Dialogs.Confirm(
             $"チェックした {targets.Count:N0} 曲（計 {totalSize}）を {actionDesc} してもよろしいですか？\n" +
             "※ 上位音質のファイルはそのまま残ります。",
-            "音質足切り整理の確認", warning: true))
+            "音質足切り整理の確認", warning: true, action: "整理する"))
             return;
 
         using var reservation = FileReservations.TryReserve("音質足切り整理", FileAccessKind.Relocate,
@@ -515,7 +515,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
         if ((_preferences?.ConfirmBeforeHealthWrite ?? true) && !Dialogs.Confirm(
             $"{selected.Count:N0} アルバム（計 {targets.Count:N0} 曲）に作品・シリーズ名（Grouping タグ）を一括書き込みしますか？\n※ 変更前のタグは保存されるため Undo で元に戻せます。",
-            "作品・シリーズ一括書き込みの確認"))
+            "作品・シリーズ一括書き込みの確認", action: "書き込む"))
             return;
 
         var editedPaths = targets.Select(t => t.CurrentPath).ToList();
@@ -560,7 +560,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
         if ((_preferences?.ConfirmBeforeHealthWrite ?? true) && !Dialogs.Confirm(
             $"チェックした {selected.Count:N0} 曲の文字化けタグを修復しますか？\n※ 変更前のタグは保存されるため Undo で元に戻せます。",
-            "文字化け修復の確認"))
+            "文字化け修復の確認", action: "修復する"))
             return;
 
         BeginBusy();
@@ -608,7 +608,7 @@ public sealed class LibraryHealthViewModel : ViewModelBase
 
         if ((_preferences?.ConfirmBeforeHealthWrite ?? true) && !Dialogs.Confirm(
             $"チェックした {selected.Count:N0} 曲の ReplayGain（EBU R128: トラック＆アルバム音量）を解析し、タグへ書き込みますか？\n※ 音声データ自体は一切劣化しません（タグ変更は Undo 可能）。",
-            "ReplayGain 解析の確認"))
+            "ReplayGain 解析の確認", action: "解析して書き込む"))
             return;
 
         var editedPaths = selected.Select(t => t.CurrentPath).ToList();

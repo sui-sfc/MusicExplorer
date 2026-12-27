@@ -1246,7 +1246,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             $"アルバム「{SelectedAlbum.AlbumName}」の {targets.Count:N0} 曲へテーブルの変更内容を書き込みます。\n" +
             $"内訳: 新規取得 +{newCnt} 項目 / 上書き {owCnt} 項目 / 手動編集 {edCnt} 項目\n" +
             "※ 変更前のタグは保存されるため、直前の変更は「元に戻す (Undo)」で復元できます。",
-            "タグ一括書き込みの確認"))
+            "タグ一括書き込みの確認", action: "書き込む"))
             return;
 
         var editedPaths = targets.Select(t => t.CurrentPath).ToList();
@@ -1369,7 +1369,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             (SaveToMappingsJson && field is TagFieldKind.Artist or TagFieldKind.AlbumArtist
                 ? "※ 同じ置換ルールを mappings.json にも保存します。\n" : "") +
             "※ 変更前のタグは保存されるため「元に戻す」で復元できます。",
-            "表記揺れ一括統一の確認"))
+            "表記揺れ一括統一の確認", action: "統一する"))
             return;
 
         var editedPaths = targets.Select(t => t.CurrentPath).ToList();
@@ -1454,7 +1454,7 @@ public sealed class TagManagerViewModel : ViewModelBase
         if ((_preferences?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm(
             $"{selected.Count:N0} アルバム（計 {targets.Count:N0} 曲）の AlbumArtist タグを一括統一します。\n" +
             "※ アルバム内の分裂表示や Various Artists 乱立を解消します（変更前は Undo 可能）。",
-            "AlbumArtist 一括整理の確認"))
+            "AlbumArtist 一括整理の確認", action: "統一する"))
             return;
 
         var editedPaths = targets.Select(t => t.CurrentPath).ToList();
@@ -1582,7 +1582,7 @@ public sealed class TagManagerViewModel : ViewModelBase
                 $"{prefix}未取得 {targets.Count:N0} 曲の歌詞を LRCLIB から自動ダウンロードします。\n" +
                 $"保存形式: {(PreferSyncedLrc ? "同期歌詞 (.lrc) 優先、なければ .txt" : "テキスト歌詞 (.txt)")}（既存ファイルは上書きしません）" +
                 (EmbedDownloadedLyrics ? "\n※ 音声ファイルへの埋め込みも行います（Undo 対応）。" : ""),
-                "歌詞自動ダウンロードの確認"))
+                "歌詞自動ダウンロードの確認", action: "ダウンロード"))
                 return null;
         }
 
@@ -1655,7 +1655,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             $"選択した {selectedRows.Count:N0} 曲の歌詞を LRCLIB から自動ダウンロードします。\n" +
             $"保存形式: {(PreferSyncedLrc ? "同期歌詞 (.lrc) 優先、なければ .txt" : "テキスト歌詞 (.txt)")}（既存ファイルは上書きしません）" +
             (EmbedDownloadedLyrics ? "\n※ 音声ファイルへの埋め込みも行います。" : ""),
-            "歌詞自動ダウンロードの確認"))
+            "歌詞自動ダウンロードの確認", action: "ダウンロード"))
             return;
 
         var cts = ReplaceCts();
@@ -1721,7 +1721,7 @@ public sealed class TagManagerViewModel : ViewModelBase
             StatusText = "元に戻せるタグ変更はありません。";
             return;
         }
-        if ((_preferences?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm("直前に行ったタグの一括変更を元に戻しますか？", "タグ変更の取り消し"))
+        if ((_preferences?.ConfirmBeforeTagWrite ?? true) && !Dialogs.Confirm("直前に行ったタグの一括変更を元に戻しますか？", "タグ変更の取り消し", action: "元に戻す"))
             return;
 
         var cts = ReplaceCts();
