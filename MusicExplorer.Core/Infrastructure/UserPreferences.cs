@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using Newtonsoft.Json;
 using MusicExplorer.Domain.Enums;
 
 namespace MusicExplorer.Infrastructure;
@@ -92,37 +90,7 @@ public sealed class UserPreferences
     /// <summary>オーディオプレイヤーの接続検出時に画面上部の通知バナーを表示する</summary>
     public bool ShowPlayerConnectedBanner { get; set; } = true;
 
-    public static UserPreferences Load(string? path = null)
-    {
-        path ??= DefaultPath;
-        try
-        {
-            if (File.Exists(path))
-                return JsonConvert.DeserializeObject<UserPreferences>(File.ReadAllText(path)) ?? new UserPreferences();
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"preferences.json を読み込めません: {ex.Message}");
-            try { File.Copy(path, path + ".bak", overwrite: true); } catch { }
-        }
-        return new UserPreferences();
-    }
+    public static UserPreferences Load(string? path = null) => JsonSettingsFile.Load<UserPreferences>(path ?? DefaultPath);
 
-    public bool Save(string? path = null)
-    {
-        path ??= DefaultPath;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonConvert.SerializeObject(this, Formatting.Indented));
-            File.Move(tmp, path, overwrite: true);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"preferences.json を保存できません: {ex.Message}");
-            return false;
-        }
-    }
+    public bool Save(string? path = null) => JsonSettingsFile.Save(path ?? DefaultPath, this);
 }

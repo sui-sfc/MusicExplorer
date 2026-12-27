@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:MusicExplorer.Presentation.ViewModels"
+        xmlns:common="clr-namespace:Explorer.Common.Wpf;assembly=Explorer.Common.Wpf"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
@@ -23,7 +24,7 @@
 
     <ui:FluentWindow.Resources>
         <!-- 横棒グラフ -->
-        <DataTemplate x:Key="BarTemplate" DataType="{x:Type vm:BarItem}">
+        <DataTemplate x:Key="BarTemplate" DataType="{x:Type common:BarItem}">
             <Grid Margin="0,2" ToolTip="{Binding Tooltip}" Background="Transparent">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="195"/>

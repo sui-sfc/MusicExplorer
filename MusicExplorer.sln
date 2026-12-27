@@ -1,3 +1,4 @@
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.8.34330.188
@@ -7,6 +8,12 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MusicExplorer", "MusicExplorer\MusicExplorer.csproj", "{B4E8A311-5F2C-4E8B-9D01-1A2B3C4D5E02}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MusicExplorer.Tests", "MusicExplorer.Tests\MusicExplorer.Tests.csproj", "{B4E8A311-5F2C-4E8B-9D01-1A2B3C4D5E03}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Common", "Common", "{881589EE-639B-0A35-DBCE-5D94E4FC90C0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Explorer.Common", "Common\Explorer.Common\Explorer.Common.csproj", "{F8446212-2882-4249-85D3-B93AB429BDDA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Explorer.Common.Wpf", "Common\Explorer.Common.Wpf\Explorer.Common.Wpf.csproj", "{FE5AADE5-4444-4F4A-95D0-2885521070A2}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -26,5 +33,20 @@ Global
 		{B4E8A311-5F2C-4E8B-9D01-1A2B3C4D5E03}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B4E8A311-5F2C-4E8B-9D01-1A2B3C4D5E03}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B4E8A311-5F2C-4E8B-9D01-1A2B3C4D5E03}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F8446212-2882-4249-85D3-B93AB429BDDA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F8446212-2882-4249-85D3-B93AB429BDDA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F8446212-2882-4249-85D3-B93AB429BDDA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F8446212-2882-4249-85D3-B93AB429BDDA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FE5AADE5-4444-4F4A-95D0-2885521070A2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FE5AADE5-4444-4F4A-95D0-2885521070A2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FE5AADE5-4444-4F4A-95D0-2885521070A2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FE5AADE5-4444-4F4A-95D0-2885521070A2}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{F8446212-2882-4249-85D3-B93AB429BDDA} = {881589EE-639B-0A35-DBCE-5D94E4FC90C0}
+		{FE5AADE5-4444-4F4A-95D0-2885521070A2} = {881589EE-639B-0A35-DBCE-5D94E4FC90C0}
 	EndGlobalSection
 EndGlobal

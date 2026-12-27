@@ -1,4 +1,4 @@
-namespace MusicExplorer.Infrastructure;
+namespace Explorer.Common;
 
 /// <summary>操作がファイルをどう扱うか（同時実行してよいかの判定に使う）</summary>
 public enum FileAccessKind

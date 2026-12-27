@@ -315,7 +315,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (_vm.IsAnyTaskRunning)
         {
             if (_vm.Preferences.ConfirmOnExitWhileRunning
-                && !Services.Dialogs.Confirm("処理（整理・プレイヤー転送・タグ書き込み・解析）を実行中です。\n中断して終了しますか？", "終了の確認", warning: true))
+                && !Dialogs.Confirm("処理（整理・プレイヤー転送・タグ書き込み・解析）を実行中です。\n中断して終了しますか？", "終了の確認", warning: true))
             {
                 e.Cancel = true;
                 return;
@@ -325,7 +325,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         else if (_vm.Library.HasUnsavedTagEdits)
         {
             if (_vm.Preferences.ConfirmOnUnsavedTagDiscard
-                && !Services.Dialogs.Confirm("ライブラリで編集中のタグが未保存です。\n変更を破棄して終了しますか？", "未保存のタグ変更", warning: true))
+                && !Dialogs.Confirm("ライブラリで編集中のタグが未保存です。\n変更を破棄して終了しますか？", "未保存のタグ変更", warning: true))
             {
                 e.Cancel = true;
                 return;

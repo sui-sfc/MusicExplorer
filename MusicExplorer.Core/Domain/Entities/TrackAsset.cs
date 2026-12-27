@@ -4,7 +4,7 @@ using MusicExplorer.Domain.ValueObjects;
 namespace MusicExplorer.Domain.Entities;
 
 /// <summary>管理対象の楽曲ファイルを表すエンティティ</summary>
-public sealed class TrackAsset
+public sealed class TrackAsset : IDuplicateCandidate
 {
     public long? Id { get; set; }
 

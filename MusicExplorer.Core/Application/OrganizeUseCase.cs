@@ -24,7 +24,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
     private readonly IMetadataExtractor _metadataExtractor;
     private readonly INormalizer _normalizer;
     private readonly IPathResolver _pathResolver;
-    private readonly IDuplicateDetector _duplicateDetector;
+    private readonly IDuplicateDetector<TrackAsset> _duplicateDetector;
     private readonly IFileOperator _fileOperator;
     private readonly IAssetRepository _repository;
     private readonly OperationJournal _journal;
@@ -36,7 +36,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         IMetadataExtractor metadataExtractor,
         INormalizer normalizer,
         IPathResolver pathResolver,
-        IDuplicateDetector duplicateDetector,
+        IDuplicateDetector<TrackAsset> duplicateDetector,
         IFileOperator fileOperator,
         IAssetRepository repository,
         OperationJournal journal,

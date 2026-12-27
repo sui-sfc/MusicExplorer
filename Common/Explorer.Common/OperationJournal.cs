@@ -1,8 +1,11 @@
 using Microsoft.Data.Sqlite;
-using static MusicExplorer.Infrastructure.SqliteDb;
+using static Explorer.Common.SqliteDb;
 
-namespace MusicExplorer.Infrastructure;
+namespace Explorer.Common;
 
+/// <summary>
+/// 操作の種類。DB には名前で保存するので、片方のアプリしか使わない値も消したり名前を変えたりしないこと。
+/// </summary>
 public enum OperationKind
 {
     Copy,
@@ -10,6 +13,8 @@ public enum OperationKind
     Trash,
     /// <summary>埋め込みジャケット（cover.jpg）や埋め込み歌詞（.lrc）から新規書き出したファイル</summary>
     Create,
+    /// <summary>コピーしたあと、取り込み元（カメラのカードなど）から元ファイルを削除したもの。「元に戻す」でもコピーを消さない</summary>
+    CopySourceRemoved,
 }
 
 public sealed record JournalEntry(
@@ -46,7 +51,7 @@ public sealed class OperationJournal : IDisposable
         _insertCmd.Prepare();
     }
 
-    internal static void EnsureSchema(SqliteConnection conn) => Execute(conn, """
+    public static void EnsureSchema(SqliteConnection conn) => Execute(conn, """
         CREATE TABLE IF NOT EXISTS Operations (
             Id          INTEGER PRIMARY KEY AUTOINCREMENT,
             RunId       TEXT NOT NULL,
@@ -72,6 +77,24 @@ public sealed class OperationJournal : IDisposable
             _pSize.Value   = size;
             _pAt.Value     = Db(DateTime.Now);
             _insertCmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// コピー元を削除したコピー操作の種類を <see cref="OperationKind.CopySourceRemoved"/> に変える。
+    /// 「元に戻す」でコピーを消すとファイルがどこにも残らなくなるため。
+    /// </summary>
+    public void MarkSourceRemoved(string runId, string source)
+    {
+        lock (_lock)
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = "UPDATE Operations SET Kind = @K WHERE RunId = @R AND Source = @S AND Kind = @C";
+            cmd.Parameters.AddWithValue("@K", OperationKind.CopySourceRemoved.ToString());
+            cmd.Parameters.AddWithValue("@R", runId);
+            cmd.Parameters.AddWithValue("@S", source);
+            cmd.Parameters.AddWithValue("@C", OperationKind.Copy.ToString());
+            cmd.ExecuteNonQuery();
         }
     }
 

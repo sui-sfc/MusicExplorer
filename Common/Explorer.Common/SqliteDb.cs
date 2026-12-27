@@ -1,9 +1,10 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 
-namespace MusicExplorer.Infrastructure;
+namespace Explorer.Common;
 
-internal static class SqliteDb
+/// <summary>SQLite の接続・スキーマ追加・値の読み書きの共通処理</summary>
+public static class SqliteDb
 {
     public static SqliteConnection Open(string databasePath)
     {

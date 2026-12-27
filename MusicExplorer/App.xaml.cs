@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using MusicExplorer.Application;
+using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Services;
 using MusicExplorer.Infrastructure;
 using MusicExplorer.Presentation.ViewModels;
@@ -13,6 +14,9 @@ namespace MusicExplorer;
 public partial class App : WpfApplication
 {
     private ServiceProvider? _serviceProvider;
+
+    /// <summary>スクリーンショット作成中の出力先（通常の起動では null）</summary>
+    private static string? _screenshotDir;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -29,7 +33,7 @@ public partial class App : WpfApplication
 
         // README 用のスクリーンショットを作る: MusicExplorer.exe --screenshots <出力フォルダ>
         int shotIndex = Array.IndexOf(e.Args, "--screenshots");
-        string? screenshotDir = shotIndex >= 0 && shotIndex + 1 < e.Args.Length ? e.Args[shotIndex + 1] : null;
+        string? screenshotDir = _screenshotDir = shotIndex >= 0 && shotIndex + 1 < e.Args.Length ? e.Args[shotIndex + 1] : null;
         if (screenshotDir != null)
             Environment.SetEnvironmentVariable(AppPaths.DataDirEnvironmentVariable,
                 Path.Combine(Path.GetTempPath(), "MusicExplorerScreenshots", "data"));
@@ -135,12 +139,13 @@ public partial class App : WpfApplication
         services.AddSingleton(_ => new MappingConfigProvider(MappingConfig.DefaultPath));
         services.AddSingleton<INormalizer>(sp => new Normalizer(sp.GetRequiredService<MappingConfigProvider>()));
         services.AddSingleton<IPathResolver, PathResolver>();
-        services.AddSingleton<IDuplicateDetector, DuplicateDetector>();
+        services.AddSingleton<IDuplicateDetector<TrackAsset>, DuplicateDetector>();
         services.AddSingleton<IFileScanner, FileScanner>();
         services.AddSingleton<IMetadataExtractor, AtlMetadataExtractor>();
         services.AddSingleton<IFileOperator, FileOperator>();
         services.AddSingleton<IAssetRepository>(_ => new SqliteAssetRepository(AppPaths.AssetDatabase));
         services.AddSingleton(_ => new StatsHistoryRepository(AppPaths.HistoryDatabase));
+        services.AddSingleton<IRunHistory>(sp => sp.GetRequiredService<StatsHistoryRepository>());
         services.AddSingleton(_ => new OperationJournal(AppPaths.HistoryDatabase));
         services.AddSingleton<UndoService>();
         services.AddSingleton(sp => new CustomLyricsService(sp.GetRequiredService<OperationJournal>()));
@@ -177,6 +182,17 @@ public partial class App : WpfApplication
     private static void ReportFatal(Exception? ex, string title)
     {
         var logPath = WriteCrashLog(ex);
+        if (_screenshotDir != null)
+        {
+            // 無人実行（CI）ではダイアログを閉じる人がいないので、原因を書き出してすぐ終わる
+            try
+            {
+                Directory.CreateDirectory(_screenshotDir);
+                File.WriteAllText(Path.Combine(_screenshotDir, "screenshot-error.txt"), $"{title}\n{ex}");
+            }
+            catch { }
+            Environment.Exit(1);
+        }
         var message = $"{title}。\n\n{ex?.Message}\n\n詳細はログに記録しました:\n{logPath}";
         try
         {
