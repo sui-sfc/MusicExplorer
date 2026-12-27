@@ -32,6 +32,12 @@ A Windows desktop application that **safely organizes messy music collections in
 
 ---
 
+![File list](docs/images/02-files.png)
+
+![Statistics](docs/images/03-statistics.png)
+
+![Dark theme](docs/images/09-library-dark.png)
+
 ## Building & Testing
 
 ```bash
