@@ -511,9 +511,20 @@
                                             ToolTip="曲名・アーティスト・アルバム・作品名・作曲家・編曲家・作詞家・レーベル・品番・音質で探します"/>
                                 <ToggleButton x:Name="FilterToggle" Margin="0,0,6,4" Padding="10,5" ToolTip="アーティスト・ジャンル・音質などの条件を開きます"
                                               AutomationProperties.Name="{Binding FilterButtonText}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ui:SymbolIcon Symbol="Filter24" Margin="0,0,6,0"/>
-                                        <TextBlock Text="{Binding FilterButtonText}"/>
+                                    <ToggleButton.Resources>
+                                        <!-- 開いている間はアクセント色の上に載るので、読める文字色に切り替える -->
+                                        <Style x:Key="FilterLabel" TargetType="FrameworkElement">
+                                            <Setter Property="TextElement.Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsChecked, ElementName=FilterToggle}" Value="True">
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ToggleButton.Resources>
+                                    <StackPanel Style="{StaticResource FilterLabel}" Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="Filter24" Foreground="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=StackPanel}}" Margin="0,0,6,0"/>
+                                        <TextBlock Text="{Binding FilterButtonText}" Foreground="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=StackPanel}}"/>
                                     </StackPanel>
                                 </ToggleButton>
                                 <ComboBox AutomationProperties.Name="並び順" Width="182" Margin="0,0,6,4" ItemsSource="{Binding Sorts}" DisplayMemberPath="Value" SelectedValuePath="Key"
@@ -538,14 +549,14 @@
                                     <ComboBox AutomationProperties.Name="アルバムで絞り込み" Width="180" Margin="0,0,6,4" ItemsSource="{Binding Albums}" SelectedItem="{Binding Album}"
                                               IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label"
                                               ToolTip="アルバムで絞り込む（選択中のアーティスト・ジャンル・作品に連動）"/>
-                                    <ComboBox AutomationProperties.Name="作品・シリーズで絞り込み" Width="160" Margin="0,0,6,4" ItemsSource="{Binding SeriesList}" SelectedItem="{Binding Series}"
+                                    <ComboBox AutomationProperties.Name="作品・シリーズで絞り込み" Width="195" Margin="0,0,6,4" ItemsSource="{Binding SeriesList}" SelectedItem="{Binding Series}"
                                               IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label"
                                               ToolTip="作品・シリーズ（Grouping タグ）で横断絞り込み"/>
-                                    <ComboBox AutomationProperties.Name="ジャンルで絞り込み" Width="130" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}"
+                                    <ComboBox AutomationProperties.Name="ジャンルで絞り込み" Width="160" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}"
                                               IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label"
                                               ToolTip="ジャンルで絞り込む"/>
                                     <ComboBox AutomationProperties.Name="音質で絞り込み" Width="130" Margin="0,0,6,4" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" ToolTip="音質ティアで絞り込む"/>
-                                    <ComboBox AutomationProperties.Name="フォーマットで絞り込み" Width="118" Margin="0,0,6,4" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" ToolTip="フォーマットで絞り込む"/>
+                                    <ComboBox AutomationProperties.Name="フォーマットで絞り込み" Width="170" Margin="0,0,6,4" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" ToolTip="フォーマットで絞り込む"/>
                                     <ComboBox AutomationProperties.Name="評価で絞り込み" Width="112" Margin="0,0,6,4" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"/>
                                     <ComboBox AutomationProperties.Name="転送状態で絞り込み" Width="168" Margin="0,0,6,4" ItemsSource="{Binding DeviceFilters}" SelectedItem="{Binding DeviceFilter}"
                                               Visibility="{Binding HasDeviceComparison, Converter={StaticResource BoolToVis}}"
@@ -556,7 +567,7 @@
                                     <TextBox AutomationProperties.Name="発売年の開始" Width="58" Text="{Binding YearFromText, UpdateSourceTrigger=PropertyChanged, Delay=250}" Margin="0,0,0,4"/>
                                     <TextBlock Text="〜" VerticalAlignment="Center" Margin="4,0,4,4"/>
                                     <TextBox AutomationProperties.Name="発売年の終了" Width="58" Text="{Binding YearToText, UpdateSourceTrigger=PropertyChanged, Delay=250}" Margin="0,0,0,4"/>
-                                    <CheckBox Content="Off Vocal / Inst を隠す" IsChecked="{Binding HideOffVocal}" Margin="10,0,8,4"
+                                    <CheckBox Content="Off Vocal / Inst を隠す" IsChecked="{Binding HideOffVocal}" Margin="10,0,16,4"
                                               ToolTip="曲名に Off Vocal / Instrumental / カラオケ 等を含む曲を非表示にします"/>
                                     <CheckBox Content="歌詞ありのみ" IsChecked="{Binding OnlyWithLyrics}" Margin="0,0,8,4"/>
                                     <CheckBox Content="歌詞なしのみ" IsChecked="{Binding OnlyWithoutLyrics}" Margin="0,0,8,4"
@@ -843,8 +854,8 @@
                                     <Grid Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="5*" MinHeight="140"/>
-                                            <RowDefinition Height="4*" MinHeight="135"/>
+                                            <RowDefinition Height="5*" MinHeight="90"/>
+                                            <RowDefinition Height="4*" MinHeight="80"/>
                                             <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
 
