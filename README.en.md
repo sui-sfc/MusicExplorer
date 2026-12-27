@@ -2,7 +2,9 @@
 
 [日本語](README.md) | **English**
 
-A Windows desktop application that **safely organizes messy music collections into clean, deterministic folder hierarchies** using audio tags and technical specs (DSD / Hi-Res / Lossless / Lossy). Built on the same safety-first philosophy as [PhotoExplorer](https://github.com/sui-sfc/PhotoExplorer) (DRY_RUN first, never overwrite, SHA-256 verification, full SQLite operation journal & Undo, fast library browsing), with first-class support for **audiophile workflows** such as placing album cover art in the album folder, tracking/renaming/exporting lyrics files, and preserving CUE sheets, ripping logs, and booklets.
+![Library](docs/images/07-library.png)
+
+A Windows desktop application that **safely organizes messy music collections into clean, deterministic folder hierarchies** using audio tags and technical specs (DSD / Hi-Res / Lossless / Lossy). Built on the same safety-first philosophy as [PhotoExplorer](https://github.com/sui-sfc/PhotoExplorer) (trial run first, never overwrite, SHA-256 verification, full SQLite operation journal & Undo, fast library browsing), with first-class support for **audiophile workflows** such as placing album cover art in the album folder, tracking/renaming/exporting lyrics files, and preserving CUE sheets, ripping logs, and booklets.
 
 ---
 
@@ -12,7 +14,7 @@ A Windows desktop application that **safely organizes messy music collections in
 - **Album cover art in the album folder** — Automatically carries over external artwork (`cover.*`, `folder.*`, `front.*`, `back.*`, `booklet*.*`, `obi.*`, etc.) into the destination album folder. For albums without external cover art, automatically extracts embedded front artwork and writes `cover.jpg` / `cover.png` (or `folder.*`, customizable) right beside the tracks.
 - **Lyrics sidecar tracking, rename & export** — Moves/copies per-track lyrics files (`.lrc`, matching `.txt`, `.srt`, `.vtt`, `.krc`) alongside each track and automatically renames them to match when a filename template is used. Optionally exports embedded lyrics (synced SYLT → `.lrc`, unsynced USLT → `.txt`) for DAPs and network streamers that require sidecar lyrics.
 - **CUE sheets, ripping logs & booklets** — Safely transfers `.cue`, EAC/XLD/dBpoweramp `.log`, `.accurip`, `.md5`, `.sfv`, `.ffp`, `.pdf`, `info.txt`, and `.m3u8` files per album folder, while guarding against ambiguous flat folders containing mixed albums.
-- **DRY_RUN preview, never overwrite & full Undo (plus opt-in fast direct move)** — Preview every planned path before touching disk. Identical files are skipped, collisions get `_001` suffixes, copies are SHA-256 verified, and every operation (including exported `cover.jpg` and `.lrc` files) is journaled in SQLite for safe one-click Undo. Advanced users can also opt into **In-place direct MOVE** (zero-copy rename inside the same root folder on the same volume) and **Fast cross-volume MOVE** (skips SHA-256 re-read verification and `fsync`, at your own risk).
+- **Trial-run preview, never overwrite & full Undo (plus opt-in fast direct move)** — Preview every planned path before touching disk. Identical files are skipped, collisions get `_001` suffixes, copies are SHA-256 verified, and every operation (including exported `cover.jpg` and `.lrc` files) is journaled in SQLite for safe one-click Undo. Advanced users can also opt into **In-place direct MOVE** (zero-copy rename inside the same root folder on the same volume) and **Fast cross-volume MOVE** (skips SHA-256 re-read verification and `fsync`, at your own risk).
 - **Audio Player (DAP) Multi-Storage Sync, Copy & Move** — Automatically detects connected MTP/WPD players (Walkman, Astell&Kern, FiiO, HiBy, Shanling, etc.), USB removable drives, and manually registered folders. Scans multiple storages (`Internal` + `microSD`) together against your PC library, explicitly highlights transferred tracks across the Player, Library, and Files tabs, copies or directly moves tracks from internal storage to PC or microSD, and transfers untransferred tracks with **Off Vocal / TV Size exclusion**, **on-the-fly DAP baseline JPEG artwork optimization**, **free-space capacity simulation & multi-storage auto-split**, and **relative-path `.m3u8` playlist conversion**.
 - **Tag Enrichment, Notation Cleanup & Auto-Lyrics Download** — Built-in **Tag & Lyrics Manager** tailored for Japanese anime/game soundtracks and audiophile libraries (all batch edits are previewed and backed by SQLite Tag Undo):
   - **Composer / Arranger / Lyricist Credits** — Fetches per-track `Composer`, `Arranger`, `Lyricist`, `Conductor`, label, catalog number, and cover art from **MusicBrainz** (preferring Japanese primary aliases) and **VocaDB**, plus an offline **Credit Text Parser** for pasting VGMdb Notes / official booklet credits.
@@ -29,6 +31,12 @@ A Windows desktop application that **safely organizes messy music collections in
   - **Inline tag editing** — Select a track or album and edit title, artist, album artist, album, year, genre, series, composer, arranger, lyricist, label, and catalog number in the 「タグ編集」 (Edit tags) tab on the right, or right-click a card → 「タグを編集」. Selecting an album applies the entered values to every track (fields whose values differ across tracks are left unchanged unless you type a value). Previous tags are saved, so the edit can be undone from the 「タグ整備・歌詞」 tab. 「タグ整備で開く」 opens the Tag tools tab with that album selected (online credit lookup and more).
 
 ---
+
+![File list](docs/images/02-files.png)
+
+![Statistics](docs/images/03-statistics.png)
+
+![Dark theme](docs/images/09-library-dark.png)
 
 ## Building & Testing
 

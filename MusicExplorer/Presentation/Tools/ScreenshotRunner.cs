@@ -102,6 +102,24 @@ internal static class ScreenshotRunner
                 if (window.FindName("OptionsExpander") is Expander exp) exp.IsExpanded = true;
                 await Settle(window, 600);
             });
+            await CaptureTab("SettingsTab", null, "05-settings");
+
+            // ダークテーマ（実行中に切り替えても色が残らないことの確認も兼ねる）
+            AppTheme.Set(ThemeChoice.Dark);
+            await CaptureTab("LibraryTab", null, "09-library-dark", () => Settle(window, 1500));
+            await CaptureTab("OrganizeTab", "LogSubTab", "10-log-dark");
+            await CaptureTab("TagManagerTab", null, "11-tags-dark");
+
+            // 絞り込みを開いた状態と、確認ダイアログ
+            ((TabControl)window.FindName("MainTabs")).SelectedItem = window.FindName("LibraryTab");
+            if (window.FindName("FilterToggle") is System.Windows.Controls.Primitives.ToggleButton filter) filter.IsChecked = true;
+            await Settle(window, 600);
+            Save(window, Path.Combine(outputDir, "12-filter-dark.png"));
+            var dialog = new ConfirmDialog("曲を保存先へ移動します。元の場所からはなくなります。\n\n実行後でも「元に戻す」で取り消せます。", "移動しますか？", "移動する", warning: true) { Owner = window };
+            dialog.Show();
+            await Settle(dialog, 600);
+            Save(dialog, Path.Combine(outputDir, "13-confirm-dark.png"));
+            dialog.Close();
         }
         catch (Exception ex)
         {
@@ -236,6 +254,11 @@ internal static class ScreenshotRunner
     {
         var size = new Size(window.ActualWidth, window.ActualHeight);
         var rtb = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+        // ウィンドウの背景（Mica）は画像に写らないので、テーマに合う色を先に塗る
+        var background = new DrawingVisual();
+        using (var dc = background.RenderOpen())
+            dc.DrawRectangle(AppTheme.IsDark ? new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)) : Brushes.White, null, new Rect(size));
+        rtb.Render(background);
         rtb.Render(window);
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(rtb));

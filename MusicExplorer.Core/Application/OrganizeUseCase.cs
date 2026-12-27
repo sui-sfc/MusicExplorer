@@ -142,7 +142,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         if (writes && s.Mode == OperationMode.Move && (isInPlace || s.FastDirectMove))
         {
             var flags = new List<string>();
-            if (isInPlace) flags.Add("その場直接移動（In-place）");
+            if (isInPlace) flags.Add("そのまま移動（In-place）");
             if (s.FastDirectMove) flags.Add("高速直接移動（検証・ディスク同期省略・自己責任）");
             ctx.Add(LogEntry.Warn("高速オプション有効: " + string.Join(" / ", flags)));
         }
@@ -284,7 +284,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
 
         var summary = writes
             ? $"{(cancelled ? "中断" : "完了")}: {ModeLabel(s.Mode)} {processed:N0} 曲 / スキップ {skipped:N0} / 重複 {duplicates:N0}（退避 {trashed:N0}）/ 除外 {filteredOut:N0} / エラー {errors:N0}{extraText}  （{FormatElapsed(sw.Elapsed)}）"
-            : $"{(cancelled ? "中断" : "完了")}: DRY_RUN — 整理予定 {processed:N0} 曲 / 重複 {duplicates:N0} / 除外 {filteredOut:N0} / エラー {errors:N0}  （{FormatElapsed(sw.Elapsed)}）";
+            : $"{(cancelled ? "中断" : "完了")}（お試し）: 整理予定 {processed:N0} 曲 / 重複 {duplicates:N0} / 除外 {filteredOut:N0} / エラー {errors:N0}  （{FormatElapsed(sw.Elapsed)}）";
         ctx.Add(errors > 0 ? LogEntry.Warn(summary) : LogEntry.Ok(summary));
         ctx.Report(RunPhase.Completed, 1, 1, "", summary, force: true);
 
@@ -579,7 +579,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
     private static void LogDryRun(RunContext ctx, List<TrackAsset> active)
     {
         var s = ctx.Settings;
-        ctx.Add(LogEntry.Info("DRY_RUN: ファイルは一切変更しません。以下は実行した場合の予定です。"));
+        ctx.Add(LogEntry.Info("お試し: ファイルは一切変更しません。以下は実行した場合の予定です。"));
         foreach (var a in active)
         {
             if (a.Status == AssetStatus.Error) continue;
@@ -640,6 +640,25 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         }
     }
 
+    /// <summary>空き容量の確認用に、書き込む予定のファイルを並べる</summary>
+    private static IEnumerable<PlannedTransfer> PlanTransfers(List<TrackAsset> targets, AppSettings s, bool move)
+    {
+        foreach (var a in targets)
+        {
+            if (a.Status != AssetStatus.Duplicate)
+                yield return new PlannedTransfer(a.SourcePath, a.OutputPath!, a.FileSize, move);
+            else if (!string.IsNullOrWhiteSpace(s.TrashDirectory))
+                yield return new PlannedTransfer(a.SourcePath, Path.Combine(s.TrashDirectory, a.FileName), a.FileSize, Move: true);
+        }
+        if (!s.IncludeAlbumCompanions) yield break;
+        var companions = targets
+            .Where(a => a.Status != AssetStatus.Duplicate)
+            .SelectMany(a => a.AlbumCompanions.Select(c => (File: c, Dir: Path.GetDirectoryName(a.OutputPath!)!)))
+            .DistinctBy(x => (x.File.FullPath, x.Dir));
+        foreach (var (file, dir) in companions)
+            yield return new PlannedTransfer(file.FullPath, Path.Combine(dir, file.FileName), file.FileSize, move);
+    }
+
     private async Task<int> TransferAsync(RunContext ctx, List<TrackAsset> active, CancellationToken ct)
     {
         var s = ctx.Settings;
@@ -650,7 +669,9 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
         long processedBytes = 0;
         int workers = Math.Clamp(s.MaxDegreeOfParallelism, 1, 8);
 
-        ctx.Add(LogEntry.Info($"{ModeLabel(s.Mode)} を開始します（{targets.Count:N0} 曲、同時 {workers} 件、コピー検証: {(s.VerifyCopies ? "あり" : "なし")}）"));
+        DiskSpace.EnsureEnough(PlanTransfers(targets, s, move));
+
+        ctx.Add(LogEntry.Info($"{ModeLabel(s.Mode)}を開始します（{targets.Count:N0} 曲、同時 {workers} 件、コピー検証: {(s.VerifyCopies ? "あり" : "なし")}）"));
 
         var groups = targets
             .Select((a, index) => (a, index))
@@ -702,7 +723,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
             ctx.Add(LogEntry.Info("移動後に空になった入力側のサブフォルダを片付けました。"));
         }
 
-        ctx.Report(RunPhase.Transferring, targets.Count, done, "", $"{ModeLabel(s.Mode)} 完了", force: true, processedBytes: processedBytes);
+        ctx.Report(RunPhase.Transferring, targets.Count, done, "", $"{ModeLabel(s.Mode)}が完了", force: true, processedBytes: processedBytes);
         return trashed;
     }
 
@@ -1108,7 +1129,7 @@ public sealed class OrganizeUseCase : IOrganizeUseCase
 
     public static string ModeLabel(OperationMode mode) => mode switch
     {
-        OperationMode.DryRun => "DRY_RUN",
+        OperationMode.DryRun => "お試し",
         OperationMode.Copy   => "コピー",
         OperationMode.Move   => "移動",
         _ => mode.ToString(),

@@ -21,6 +21,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     public MainWindow(MainViewModel viewModel)
     {
         InitializeComponent();
+        // 詳細オプションを開いても、下の進捗と一覧が隠れない高さにする（入りきらない分はスクロール）
+        SizeChanged += (_, e) => OptionsScroll.MaxHeight = Math.Max(220, e.NewSize.Height - 540);
         _vm = viewModel;
         DataContext = viewModel;
 
@@ -37,8 +39,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         viewModel.OpenOrganizeTabRequested += (_, _) => MainTabs.SelectedItem = OrganizeTab;
         viewModel.OpenPlayerTabRequested += (_, _) => MainTabs.SelectedItem = PlayerTab;
         viewModel.OpenTagManagerTabRequested += (_, _) => MainTabs.SelectedItem = TagManagerTab;
-        viewModel.OpenSettingsTabRequested += (_, _) => MainTabs.SelectedItem = SettingsTab;
-        viewModel.ThemeChanged += (_, dark) => App.ApplyTheme(dark);
 
         LibraryList.SizeChanged += (_, e) => _vm.Library.SetAvailableWidth(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8);
         LibraryList.PreviewMouseDown += (_, _) => LibraryList.Focus();
@@ -125,6 +125,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             e.Handled = true;
             return;
         }
+
+        // 入力欄で実行したときも、入力したばかりの値を使う
+        if (e.Key is System.Windows.Input.Key.F5 or System.Windows.Input.Key.S or System.Windows.Input.Key.E
+            && (e.Key == System.Windows.Input.Key.F5 || mods == System.Windows.Input.ModifierKeys.Control))
+            FocusedInput.Commit();
 
         if (e.Key == System.Windows.Input.Key.F5 && mods == System.Windows.Input.ModifierKeys.None)
         {
@@ -315,7 +320,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (_vm.IsAnyTaskRunning)
         {
             if (_vm.Preferences.ConfirmOnExitWhileRunning
-                && !Dialogs.Confirm("処理（整理・プレイヤー転送・タグ書き込み・解析）を実行中です。\n中断して終了しますか？", "終了の確認", warning: true))
+                && !Dialogs.Confirm("処理（整理・プレイヤー転送・タグ書き込み・解析）を実行中です。\n中断して終了しますか？", "終了の確認", warning: true, action: "中断して終了"))
             {
                 e.Cancel = true;
                 return;
@@ -325,7 +330,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         else if (_vm.Library.HasUnsavedTagEdits)
         {
             if (_vm.Preferences.ConfirmOnUnsavedTagDiscard
-                && !Dialogs.Confirm("ライブラリで編集中のタグが未保存です。\n変更を破棄して終了しますか？", "未保存のタグ変更", warning: true))
+                && !Dialogs.Confirm("ライブラリで編集中のタグが未保存です。\n変更を破棄して終了しますか？", "未保存のタグ変更", warning: true, action: "破棄して終了"))
             {
                 e.Cancel = true;
                 return;
