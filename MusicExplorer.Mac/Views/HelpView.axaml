@@ -29,7 +29,7 @@
                                 <ColumnDefinition Width="410"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Button Content="{Binding Token}" Classes="link" FontFamily="Consolas"
+                            <Button Content="{Binding Token}" Classes="link" FontFamily="Menlo, Hiragino Sans"
                                     Command="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).InsertVariableCommand}"
                                     CommandParameter="{Binding}"/>
                             <TextBlock Grid.Column="1" Text="{Binding Description}"/>
@@ -49,7 +49,7 @@
             <TextBlock TextWrapping="Wrap">
                 表記ゆれを統一したい場合は、「整理・取り込み」→「詳細オプション」→「アーティスト・ジャンル・レーベル名の置き換え設定を開く」から mappings.json を編集してください。
             </TextBlock>
-            <TextBox IsReadOnly="True" FontFamily="Consolas" Margin="0,6,0,0" Padding="8" Background="{DynamicResource PanelBrush}"
+            <TextBox IsReadOnly="True" FontFamily="Menlo, Hiragino Sans" Margin="0,6,0,0" Padding="8" Background="{DynamicResource PanelBrush}"
                      TextWrapping="Wrap"
                      Text="{}{&#x0a;  &quot;Artist&quot;: { &quot;Miles Davis Sextet&quot;: &quot;Miles Davis&quot; },&#x0a;  &quot;Genre&quot;:  { &quot;JPOP&quot;: &quot;J-Pop&quot;, &quot;J-POP&quot;: &quot;J-Pop&quot; },&#x0a;  &quot;Label&quot;:  { &quot;Blue Note Records&quot;: &quot;Blue Note&quot; }&#x0a;}"/>
             <TextBlock Classes="sectionHeader" Text="キーボードショートカット（表示中のタブに合わせて動作）"/>

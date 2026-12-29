@@ -29,6 +29,8 @@ public sealed class PlatformTests : IDisposable
     [InlineData("<key>RemovableMedia</key><true/>", true)]
     [InlineData("<key>RemovableMedia</key><false/>", false)]
     [InlineData("<key>Internal</key><true/>", false)]
+    [InlineData("<key>BusProtocol</key><string>USB</string><key>RemovableMedia</key><true/>", true)]
+    [InlineData("<key>BusProtocol</key><string>Disk Image</string><key>RemovableMedia</key><true/>", false)]
     public void Diskutil_RemovableMedia(string entries, bool expected) =>
         Assert.Equal(expected, MacVolumes.IsRemovableMedia($"<plist version=\"1.0\"><dict>{entries}</dict></plist>"));
 

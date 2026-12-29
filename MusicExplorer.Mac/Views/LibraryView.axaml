@@ -292,18 +292,18 @@
                       IsTextSearchEnabled="True" ToolTip.Tip="アーティストで絞り込む（アルバム候補も連動します）"/>
             <ComboBox Width="180" Margin="0,0,6,4" ItemsSource="{Binding Albums}" SelectedItem="{Binding Album}" IsEditable="True"
                       IsTextSearchEnabled="True" ToolTip.Tip="アルバムで絞り込む（選択中のアーティスト・ジャンル・作品に連動）"/>
-            <ComboBox Width="160" Margin="0,0,6,4" ItemsSource="{Binding SeriesList}" SelectedItem="{Binding Series}" IsEditable="True"
+            <ComboBox Width="200" Margin="0,0,6,4" ItemsSource="{Binding SeriesList}" SelectedItem="{Binding Series}" IsEditable="True"
                       IsTextSearchEnabled="True" ToolTip.Tip="作品・シリーズ（Grouping タグ）で横断絞り込み"/>
-            <ComboBox Width="130" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}" IsEditable="True"
+            <ComboBox Width="165" Margin="0,0,6,4" ItemsSource="{Binding Genres}" SelectedItem="{Binding Genre}" IsEditable="True"
                       IsTextSearchEnabled="True" ToolTip.Tip="ジャンルで絞り込む"/>
-            <ComboBox Width="130" Margin="0,0,6,4" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}"
+            <ComboBox Width="145" Margin="0,0,6,4" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}"
                       ToolTip.Tip="音質ティアで絞り込む"/>
-            <ComboBox Width="118" Margin="0,0,6,4" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" ToolTip.Tip="フォーマットで絞り込む"/>
+            <ComboBox Width="190" Margin="0,0,6,4" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format}" ToolTip.Tip="フォーマットで絞り込む"/>
             <ComboBox Width="112" Margin="0,0,6,4" ItemsSource="{Binding Ratings}" SelectedItem="{Binding Rating}"/>
-            <ComboBox Width="168" Margin="0,0,6,4" ItemsSource="{Binding DeviceFilters}" SelectedItem="{Binding DeviceFilter}"
+            <ComboBox Width="230" Margin="0,0,6,4" ItemsSource="{Binding DeviceFilters}" SelectedItem="{Binding DeviceFilter}"
                       IsVisible="{Binding HasDeviceComparison, Converter={StaticResource Truthy}}"
                       ToolTip.Tip="オーディオプレイヤー（内蔵 / microSD）への転送状態で絞り込む"/>
-            <ComboBox Width="182" Margin="0,0,6,4" ItemsSource="{Binding Sorts}" DisplayMemberBinding="{Binding Value}"
+            <ComboBox Width="220" Margin="0,0,6,4" ItemsSource="{Binding Sorts}" DisplayMemberBinding="{Binding Value}"
                       SelectedValueBinding="{Binding Key}" SelectedValue="{Binding Sort}"/>
         </WrapPanel>
         <!-- 絞り込み（行2: 年・検索・チェック・ステータス） -->
@@ -650,7 +650,7 @@
                                             <DataTemplate>
                                                 <Grid Margin="0,1">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="96"/>
+                                                        <ColumnDefinition Width="132"/>
                                                         <ColumnDefinition Width="*"/>
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock Text="{Binding Key}" Foreground="{DynamicResource MutedBrush}"/>

@@ -95,7 +95,8 @@
                                                        FontWeight="SemiBold"/>
                                         </Border>
                                         <CheckBox IsChecked="{Binding IsIncluded}" Margin="0,0,4,0">
-                                            <TextBlock Text="{Binding DisplayLabel}" FontWeight="Bold"/>
+                                            <TextBlock Text="{Binding DisplayLabel}" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding DisplayLabel}"/>
                                         </CheckBox>
                                     </DockPanel>
                                     <TextBlock Text="{Binding DeviceName}" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
@@ -164,7 +165,7 @@
                 <!-- PC → プレイヤー転送 -->
                 <WrapPanel Margin="0,0,0,4">
                     <TextBlock Text="転送先:" Classes="fieldLabel" FontWeight="SemiBold"/>
-                    <ComboBox Width="200" ItemsSource="{Binding Storages}" SelectedItem="{Binding TransferTargetStorage}" Margin="0,0,6,2"/>
+                    <ComboBox Width="260" ItemsSource="{Binding Storages}" SelectedItem="{Binding TransferTargetStorage}" Margin="0,0,6,2"/>
                     <local:IconButton Content="PC から未転送 / チェック曲を転送" Classes="accent" Icon="{StaticResource Icon.ArrowUpload24}"
                                       Padding="10,4" Margin="0,0,6,2" Command="{Binding TransferToPlayerCommand}"
                                       ToolTip.Tip="チェックした曲（チェック無しなら表示中の未転送曲すべて）を転送先ストレージへ転送します（転送中なら後ろにキュー追加）"/>
@@ -183,9 +184,9 @@
                 <!-- プレイヤーからの取り込み / ストレージ間コピー・移動 -->
                 <WrapPanel Margin="0,0,0,4">
                     <TextBlock Text="操作元:" Classes="fieldLabel" FontWeight="SemiBold"/>
-                    <ComboBox Width="195" ItemsSource="{Binding Storages}" SelectedItem="{Binding PullSourceStorage}" Margin="0,0,8,2"/>
+                    <ComboBox Width="260" ItemsSource="{Binding Storages}" SelectedItem="{Binding PullSourceStorage}" Margin="0,0,8,2"/>
                     <TextBlock Text="対象:" Classes="fieldLabel"/>
-                    <ComboBox Width="185" ItemsSource="{Binding PullScopeOptions}" SelectedItem="{Binding PullScope}" Margin="0,0,8,2"/>
+                    <ComboBox Width="250" ItemsSource="{Binding PullScopeOptions}" SelectedItem="{Binding PullScope}" Margin="0,0,8,2"/>
                     <TextBlock Text="PC 保存先:" Classes="fieldLabel"/>
                     <TextBox Width="180" Text="{Binding PullDirectory, UpdateSourceTrigger=LostFocus}" Margin="0,0,2,2"
                              ToolTip.Tip="内蔵ストレージ等から PC へコピー／移動する保存先フォルダ"/>
@@ -224,14 +225,14 @@
         </Border>
         <!-- 絞り込みバー -->
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="False">
-            <ComboBox Width="200" ItemsSource="{Binding ViewModeOptions}" SelectedItem="{Binding ViewMode}" Margin="0,0,10,0"
+            <ComboBox Width="245" ItemsSource="{Binding ViewModeOptions}" SelectedItem="{Binding ViewMode}" Margin="0,0,10,0"
                       ToolTip.Tip="アルバム: プレイヤーに入っている曲をライブラリと同じ形で表示し、PC と違うものだけ色付けします&#x0a;曲の一覧: PC とプレイヤーの全曲を表で比べます"/>
             <CheckBox Content="PC と違うアルバムだけ" IsChecked="{Binding OnlyDiffAlbums}" Margin="0,0,4,0"
                       IsVisible="{Binding IsAlbumView, Converter={StaticResource Truthy}}"
                       ToolTip.Tip="PC 側でタグを更新した曲・まだ送っていない曲・プレイヤーにだけある曲を含むアルバムだけを表示します"/>
             <TextBlock Text="表示" Classes="fieldLabel"
                        IsVisible="{Binding IsAlbumView, Converter={StaticResource Truthy}, ConverterParameter=Invert}"/>
-            <ComboBox Width="195" ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}"
+            <ComboBox Width="230" ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding Filter}"
                       IsVisible="{Binding IsAlbumView, Converter={StaticResource Truthy}, ConverterParameter=Invert}"/>
             <TextBlock Text="検索" Classes="fieldLabel" Margin="12,0,6,0"/>
             <TextBox Width="220" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=250}"

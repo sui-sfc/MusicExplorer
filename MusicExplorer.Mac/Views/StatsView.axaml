@@ -133,11 +133,11 @@
                     <DataGridTextColumn Header="モード" Binding="{Binding Mode}" Width="70"/>
                     <DataGridTextColumn Header="曲数" Binding="{Binding TotalFiles, StringFormat='{}{0:N0}'}" Width="60"/>
                     <DataGridTextColumn Header="処理" Binding="{Binding Processed, StringFormat='{}{0:N0}'}" Width="60"/>
-                    <DataGridTextColumn Header="スキップ" Binding="{Binding Skipped, StringFormat='{}{0:N0}'}" Width="60"/>
+                    <DataGridTextColumn Header="スキップ" Binding="{Binding Skipped, StringFormat='{}{0:N0}'}" Width="80"/>
                     <DataGridTextColumn Header="重複" Binding="{Binding Duplicates, StringFormat='{}{0:N0}'}" Width="55"/>
-                    <DataGridTextColumn Header="エラー" Binding="{Binding Errors, StringFormat='{}{0:N0}'}" Width="55"/>
+                    <DataGridTextColumn Header="エラー" Binding="{Binding Errors, StringFormat='{}{0:N0}'}" Width="70"/>
                     <DataGridTextColumn Header="時間" Binding="{Binding Elapsed}" Width="75"/>
-                    <DataGridTextColumn Header="状態" Binding="{Binding State}" Width="145"/>
+                    <DataGridTextColumn Header="状態" Binding="{Binding State}" Width="180"/>
                     <DataGridTemplateColumn Header="" Width="90">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
