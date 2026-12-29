@@ -136,12 +136,18 @@ public class LibraryAlbumTests
     public async Task Extractor_TimedOutOnce_IsRetriedAndSucceeds()
     {
         var attempts = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
+        using var retried = new ManualResetEventSlim();
         var extractor = new AtlMetadataExtractor(path =>
         {
-            // 1 回目だけ遅い（混み合っていた）ファイル
-            if (attempts.AddOrUpdate(path, 1, (_, n) => n + 1) == 1 && path.EndsWith("slow.flac")) Thread.Sleep(600);
+            int attempt = attempts.AddOrUpdate(path, 1, (_, n) => n + 1);
+            if (path.EndsWith("slow.flac"))
+            {
+                // 1 回目だけ、読み直しが始まるまで終わらない（決まった時間だけ待つと、混んだ PC では時間切れより先に終わることがある）
+                if (attempt == 1) retried.Wait(TimeSpan.FromSeconds(30));
+                else retried.Set();
+            }
             return new MetadataExtractionResult(new AudioMetadata { Title = path }, null);
-        }, TimeSpan.FromMilliseconds(200));
+        }, TimeSpan.FromSeconds(1));
 
         var results = await extractor.ExtractAsync(["/m/a.flac", "/m/slow.flac", "/m/b.flac"], 2);
 
