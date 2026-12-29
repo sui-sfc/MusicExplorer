@@ -108,10 +108,23 @@ jobs:
           MusicExplorer.Mac/macos/build-app.sh arm64
           MusicExplorer.Mac/macos/build-app.sh x64
       - name: 配布するアプリを実際に動かして確認（お試し・コピー・元に戻す・全タブの表示）
-        timeout-minutes: 5
+        timeout-minutes: 15
         run: |
           ditto -x -k artifacts/MusicExplorer-macos-arm64.zip "$RUNNER_TEMP/app"
-          "$RUNNER_TEMP/app/MusicExplorer.app/Contents/MacOS/MusicExplorer" --screenshots "$PWD/screenshots/app"
+          # まれに止まる不具合がないか、繰り返し動かして確かめる。止まったらスレッドの状態を記録して失敗にする
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            echo "== $i 回目"
+            "$RUNNER_TEMP/app/MusicExplorer.app/Contents/MacOS/MusicExplorer" --screenshots "$PWD/screenshots/app" & pid=$!
+            for _ in $(seq 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            if kill -0 $pid 2>/dev/null; then
+              echo "::error::アプリが 90 秒たっても終わりません"
+              sample $pid 3 -file "$RUNNER_TEMP/sample.txt" >/dev/null || true
+              head -n 400 "$RUNNER_TEMP/sample.txt"
+              kill -9 $pid
+              exit 1
+            fi
+            wait $pid
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: MusicExplorer-macos
