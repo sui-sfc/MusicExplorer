@@ -1,6 +1,10 @@
 using System.Windows.Input;
 
+#if WPF
 namespace Explorer.Common.Wpf;
+#else
+namespace Explorer.Common.Mac; // Explorer.Common.Mac からもリンクして使う
+#endif
 
 public sealed class RelayCommand : ICommand
 {

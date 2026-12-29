@@ -1,4 +1,3 @@
-using System.Windows.Media;
 using MusicExplorer.Application;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Enums;

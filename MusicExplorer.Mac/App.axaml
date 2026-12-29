@@ -1,0 +1,43 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicExplorer.Presentation.ViewModels" xmlns:local="using:MusicExplorer.Mac"
+             xmlns:common="using:Explorer.Common.Mac" xmlns:core="using:Explorer.Common"
+             x:Class="MusicExplorer.Mac.App" Name="MusicExplorer">
+    <NativeMenu.Menu>
+        <NativeMenu>
+            <NativeMenuItem Header="設定…" Gesture="Cmd+OemComma" Click="OnOpenSettings"/>
+        </NativeMenu>
+    </NativeMenu.Menu>
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://MusicExplorer/Icons.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <x:Double x:Key="DataGridSortIconMinWidth">12</x:Double>
+            <FontFamily x:Key="MonoFont">Menlo, Hiragino Sans, IPAGothic</FontFamily>
+
+            <common:BoolToVisibilityConverter x:Key="Truthy"/>
+            <common:FileSizeConverter x:Key="FileSize"/>
+            <common:StatusToBrushConverter x:Key="StatusToBrush"/>
+            <common:LogLevelToBrushConverter x:Key="LogLevelToBrush"/>
+
+            <!-- 横棒グラフ -->
+            <DataTemplate x:Key="BarTemplate" x:DataType="core:BarItem">
+                <Grid Margin="0,2" ToolTip.Tip="{Binding Tooltip}" Background="Transparent" ColumnDefinitions="195,*,64">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ProgressBar Grid.Column="1" Maximum="1" Value="{Binding Ratio}" Foreground="{DynamicResource AccentBrush}"
+                                 Background="{DynamicResource BarTrackBrush}" Height="16" CornerRadius="3" MinWidth="0"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Value, StringFormat='{}{0:N0}'}" HorizontalAlignment="Right"
+                               VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                </Grid>
+            </DataTemplate>
+        </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme DensityStyle="Compact"/>
+        <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
+        <StyleInclude Source="avares://MusicExplorer/Styles.axaml"/>
+    </Application.Styles>
+</Application>

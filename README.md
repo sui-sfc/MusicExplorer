@@ -2,7 +2,7 @@
 
 **日本語** | [English](README.en.md)
 
-CD リッピングやハイレゾ配信・DAP 同期で散らかりがちな音楽ライブラリを、**タグ情報・音質スペック（DSD / ハイレゾ / ロスレス）をもとに、きれいなフォルダ構成へ安全に自動整理する** Windows 用のアプリです。[PhotoExplorer](https://github.com/sui-sfc/PhotoExplorer) と同じ思想（DRY_RUN 優先・上書き禁止・全操作ジャーナル＆Undo・軽量ライブラリ閲覧）で設計し、**オーディオマニア特有の要求**（アルバムジャケット写真の同フォルダ配置、歌詞ファイルの追従＆書き出し、CUE / リッピングログ / ブックレットの引き継ぎ、DSD・ハイレゾ判定）に対応しています。
+CD リッピングやハイレゾ配信・DAP 同期で散らかりがちな音楽ライブラリを、**タグ情報・音質スペック（DSD / ハイレゾ / ロスレス）をもとに、きれいなフォルダ構成へ安全に自動整理する** Windows / macOS 用のアプリです。[PhotoExplorer](https://github.com/sui-sfc/PhotoExplorer) と同じ思想（DRY_RUN 優先・上書き禁止・全操作ジャーナル＆Undo・軽量ライブラリ閲覧）で設計し、**オーディオマニア特有の要求**（アルバムジャケット写真の同フォルダ配置、歌詞ファイルの追従＆書き出し、CUE / リッピングログ / ブックレットの引き継ぎ、DSD・ハイレゾ判定）に対応しています。
 
 たとえば「整理する音楽」に未整理のダウンロードフォルダを、「保存先」に `D:\Music` を指定して実行すると、次のように整理されます。
 
@@ -75,6 +75,7 @@ D:\Music
   dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release
   dotnet publish MusicExplorer/MusicExplorer.csproj -c Release -o publish
   ```
+- **Mac**: 下の「Mac で使う」を見てください。
 
 ### 2. 整理する
 
@@ -84,6 +85,23 @@ D:\Music
 4. 必要に応じて **詳細オプション** でジャケット書き出し名（`cover` / `folder` 等）や埋め込み歌詞の書き出しを調整します。
 5. モードを **DRY_RUN** にして実行（または `F5`）し、「ファイル一覧」タブで行き先を確認します。
 6. 問題なければ **COPY**（元を残す）か **MOVE**（移動する）で実行します。
+
+---
+
+## Mac で使う
+
+macOS 15 以降の Mac（Apple シリコン・Intel）で使えます。画面と機能は Windows 版とほぼ同じなので、このページの説明は「エクスプローラー → Finder」「Ctrl → ⌘」と読み替えてください（実行は `F5` のほか `⌘R` でもできます）。
+
+1. **[Releases](https://github.com/sui-sfc/MusicExplorer/releases/latest)** から、Apple シリコン（M1 以降）は `MusicExplorer-macos-arm64.zip`、Intel の Mac は `MusicExplorer-macos-x64.zip` をダウンロードして展開し、`MusicExplorer.app` を「アプリケーション」フォルダに入れます。
+2. Apple の公証を受けていないため、初回は「開いていません」という警告が出ます。「完了」を押し、「システム設定」→「プライバシーとセキュリティ」の下のほうにある「このまま開く」を押してください。
+
+Windows 版との違い:
+
+- プレイヤーは、**USB ドライブ・SD カードとして見えるもの**と、設定で登録したフォルダに対応しています。MTP 接続のプレイヤー（Walkman の一部など）は macOS が標準で対応していないため使えません。プレイヤー側で USB ストレージ（MSC）モードを選ぶか、SD カードを直接つないでください。
+- ReplayGain の解析は macOS の音声機能で読める形式（FLAC / ALAC / AAC / MP3 / WAV / AIFF など）に対応しています。
+- 設定とデータベースは `~/Library/Application Support/MusicExplorer` に保存します。
+
+ソースから作る場合は、Mac で `MusicExplorer.Mac/macos/build-app.sh` を実行すると `artifacts/` に `.app` と zip ができます（.NET 10 SDK が必要です）。
 
 ---
 

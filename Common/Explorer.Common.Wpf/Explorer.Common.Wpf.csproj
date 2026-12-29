@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);WPF</DefineConstants>
     <Authors>sui-sfc</Authors>
     <Copyright>Copyright (c) 2026 sui-sfc</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

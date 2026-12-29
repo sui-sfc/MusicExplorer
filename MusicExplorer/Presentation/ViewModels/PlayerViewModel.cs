@@ -1,12 +1,10 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Windows.Data;
 using System.Windows.Input;
 using MusicExplorer.Application;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Enums;
 using MusicExplorer.Infrastructure;
-using MusicExplorer.Presentation.Converters;
 using MusicExplorer.Presentation.Services;
 
 namespace MusicExplorer.Presentation.ViewModels;
@@ -39,7 +37,7 @@ public sealed class DeviceStorageItemViewModel : ViewModelBase
     public double UsedRatio => Info.UsedRatio;
     public bool HasCapacityInfo => Info.TotalBytes > 0;
     public string CapacityText => Info.TotalBytes > 0
-        ? $"空き {FileSizeConverter.Format(Info.FreeBytes)} / {FileSizeConverter.Format(Info.TotalBytes)}"
+        ? $"空き {ByteSize.Format(Info.FreeBytes)} / {ByteSize.Format(Info.TotalBytes)}"
         : Info.RootPath;
 
     public bool IsIncluded
@@ -102,8 +100,8 @@ public sealed class QueuedTransferJob
     };
 
     public string SummaryText => string.IsNullOrWhiteSpace(Description)
-        ? $"{KindLabel}: {TrackCount:N0} 曲 ({FileSizeConverter.Format(TotalBytes)})"
-        : $"{KindLabel} ← {Description} ({TrackCount:N0} 曲 / {FileSizeConverter.Format(TotalBytes)})";
+        ? $"{KindLabel}: {TrackCount:N0} 曲 ({ByteSize.Format(TotalBytes)})"
+        : $"{KindLabel} ← {Description} ({TrackCount:N0} 曲 / {ByteSize.Format(TotalBytes)})";
 }
 
 /// <summary>「プレイヤー」タブの比較一覧の 1 行</summary>
@@ -145,7 +143,7 @@ public sealed class PlayerComparisonRowViewModel : ViewModelBase
     public string Title => Item.Title;
     public string QualitySpec => Item.Spec != "-" ? $"{Item.Format} {Item.Spec}" : Item.Format;
     public long FileSize => Item.FileSize;
-    public string FileSizeText => FileSizeConverter.Format(Item.FileSize);
+    public string FileSizeText => ByteSize.Format(Item.FileSize);
     public string LocationPath => Item.LocationPath;
     public bool IsOnInternal => Item.Presence.IsOnInternal || Item.DeviceOnlyFile?.StorageKind == DeviceStorageKind.Internal;
     public bool IsOnMicroSd => Item.Presence.Matches.Any(m => m.StorageKind == DeviceStorageKind.MicroSd)
@@ -684,10 +682,10 @@ public sealed class PlayerViewModel : ViewModelBase
             long needBytes = targets.Sum(t => t.Asset.FileSize);
             long freeBytes = TransferTargetStorage.Storage.Info.FreeBytes;
             if (freeBytes <= 0)
-                return $"転送予定: {targets.Count:N0} 曲 ({FileSizeConverter.Format(needBytes)})";
+                return $"転送予定: {targets.Count:N0} 曲 ({ByteSize.Format(needBytes)})";
             if (needBytes <= freeBytes)
-                return $"転送予定: {targets.Count:N0} 曲 ({FileSizeConverter.Format(needBytes)}) ／ {TransferTargetStorage.StorageName} 空き: {FileSizeConverter.Format(freeBytes)}（余裕 {FileSizeConverter.Format(freeBytes - needBytes)}）";
-            return $"⚠ 容量超過: {targets.Count:N0} 曲 ({FileSizeConverter.Format(needBytes)}) ＞ {TransferTargetStorage.StorageName} 空き {FileSizeConverter.Format(freeBytes)}（{FileSizeConverter.Format(needBytes - freeBytes)} オーバー → 自動振り分け可）";
+                return $"転送予定: {targets.Count:N0} 曲 ({ByteSize.Format(needBytes)}) ／ {TransferTargetStorage.StorageName} 空き: {ByteSize.Format(freeBytes)}（余裕 {ByteSize.Format(freeBytes - needBytes)}）";
+            return $"⚠ 容量超過: {targets.Count:N0} 曲 ({ByteSize.Format(needBytes)}) ＞ {TransferTargetStorage.StorageName} 空き {ByteSize.Format(freeBytes)}（{ByteSize.Format(needBytes - freeBytes)} オーバー → 自動振り分け可）";
         }
     }
 
@@ -757,7 +755,9 @@ public sealed class PlayerViewModel : ViewModelBase
 
             if (Storages.Count == 0)
             {
-                StatusText = "接続中のオーディオプレイヤーが見つかりませんでした。USB 接続（ファイル転送 / MTP モード）するか、下のボタンからフォルダを登録してください。";
+                StatusText = "接続中のオーディオプレイヤーが見つかりませんでした。"
+                    + (OperatingSystem.IsMacOS() ? "プレイヤーを USB ドライブ（USB ストレージ / MSC モード）として接続する" : "USB 接続（ファイル転送 / MTP モード）する")
+                    + "か、下のボタンからフォルダを登録してください。";
                 if (_lastSummary != null || HasComparison)
                 {
                     _lastSummary = null;
@@ -1227,7 +1227,7 @@ public sealed class PlayerViewModel : ViewModelBase
         long totalBytes = targets.Sum(t => t.Asset.FileSize);
         long freeBytes = targetStorage.Storage.Info.FreeBytes;
         var capWarning = freeBytes > 0 && totalBytes > freeBytes
-            ? $"\n\n⚠ 注意: 転送合計 ({FileSizeConverter.Format(totalBytes)}) が転送先の空き容量 ({FileSizeConverter.Format(freeBytes)}) を超えています！"
+            ? $"\n\n⚠ 注意: 転送合計 ({ByteSize.Format(totalBytes)}) が転送先の空き容量 ({ByteSize.Format(freeBytes)}) を超えています！"
             : "";
 
         if (_preferences.ConfirmBeforePlayerTransfer || capWarning.Length > 0)
@@ -1241,8 +1241,8 @@ public sealed class PlayerViewModel : ViewModelBase
             if (OptimizeArtworkForDap) optParts.Add($"ジャケ <= {MaxArtworkSizePx}px JPEG最適化");
 
             var header = string.IsNullOrWhiteSpace(sourceDescription)
-                ? $"{targets.Count:N0} 曲（{FileSizeConverter.Format(totalBytes)}）"
-                : $"「{sourceDescription}」の {targets.Count:N0} 曲（{FileSizeConverter.Format(totalBytes)}）";
+                ? $"{targets.Count:N0} 曲（{ByteSize.Format(totalBytes)}）"
+                : $"「{sourceDescription}」の {targets.Count:N0} 曲（{ByteSize.Format(totalBytes)}）";
             var actionPhrase = IsTransferring
                 ? $"現在実行中の転送の後ろ（キュー末尾）に追加して {targetStorage.FullLabel} へ転送しますか？"
                 : $"{targetStorage.FullLabel} へ転送しますか？";
@@ -1299,7 +1299,7 @@ public sealed class PlayerViewModel : ViewModelBase
 
         if (_preferences.ConfirmBeforePlayerTransfer || overflow > 0)
         {
-            var lines = plan.Select(p => $"・{p.Storage.Info.DisplayLabel}: {p.Assigned.Count:N0} 曲 ({FileSizeConverter.Format(p.AssignedBytes)})");
+            var lines = plan.Select(p => $"・{p.Storage.Info.DisplayLabel}: {p.Assigned.Count:N0} 曲 ({ByteSize.Format(p.AssignedBytes)})");
             var overflowNote = overflow > 0 ? $"\n※ 残り {overflow:N0} 曲は空き容量不足のため未割り当てです。" : "";
             var header = string.IsNullOrWhiteSpace(sourceDescription)
                 ? $"{assignedTotal:N0} 曲"
@@ -1350,8 +1350,8 @@ public sealed class PlayerViewModel : ViewModelBase
         if (_preferences.ConfirmBeforePlayerTagSync || mtpFiles > 0)
         {
             var header = string.IsNullOrWhiteSpace(sourceDescription)
-                ? $"タグ更新がある {items.Count:N0} 曲（プレイヤー上 {totalFiles:N0} ファイル / {FileSizeConverter.Format(totalBytes)}）"
-                : $"「{sourceDescription}」のタグ更新がある {items.Count:N0} 曲（{totalFiles:N0} ファイル / {FileSizeConverter.Format(totalBytes)}）";
+                ? $"タグ更新がある {items.Count:N0} 曲（プレイヤー上 {totalFiles:N0} ファイル / {ByteSize.Format(totalBytes)}）"
+                : $"「{sourceDescription}」のタグ更新がある {items.Count:N0} 曲（{totalFiles:N0} ファイル / {ByteSize.Format(totalBytes)}）";
             var queueNote = IsTransferring ? "\n※現在実行中の転送の後ろ（キュー末尾）に追加されます。" : "";
             var backupNote = mtpFiles > 0
                 ? $"\n\n⚠ うち {mtpFiles:N0} ファイルは MTP 接続のため、置き換え前のファイルをプレイヤー上に残せません（元に戻せません）。" +

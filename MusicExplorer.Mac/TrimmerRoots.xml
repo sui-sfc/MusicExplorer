@@ -1,0 +1,6 @@
+<linker>
+  <!-- 選択肢の一覧（ComboBox）は、名前を指定して KeyValuePair の Key / Value を読む -->
+  <assembly fullname="System.Private.CoreLib">
+    <type fullname="System.Collections.Generic.KeyValuePair`2" preserve="all" />
+  </assembly>
+</linker>

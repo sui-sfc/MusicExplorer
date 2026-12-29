@@ -1,0 +1,235 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicExplorer.Presentation.ViewModels" xmlns:v="using:MusicExplorer.Mac.Views"
+             xmlns:local="using:MusicExplorer.Mac" xmlns:core="using:Explorer.Common" x:Class="MusicExplorer.Mac.Views.HealthView"
+             x:DataType="vm:LibraryHealthViewModel">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,6"
+                Margin="0,0,0,6">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <local:IconButton Content="ライブラリを再診断" Icon="{StaticResource Icon.ArrowSync24}" Padding="10,4" Margin="0,0,8,0"
+                                      Command="{Binding ReloadCommand}"/>
+                    <local:IconButton Content="直前のタグ変更を元に戻す" Icon="{StaticResource Icon.ArrowUndo24}" Padding="10,4" Margin="0,0,8,0"
+                                      Command="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).TagManager.UndoLastTagBatchCommand}"
+                                      ToolTip.Tip="直前に書き換えた作品名・文字化け修復・ReplayGain 等のタグ変更を元に戻します"/>
+                    <Button Content="停止" Classes="small" Command="{Binding StopCommand}"
+                            IsVisible="{Binding IsBusy, Converter={StaticResource Truthy}}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding StatusText}" Classes="hint" VerticalAlignment="Center" Margin="10,0,0,0"
+                           TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+        <TabControl Padding="6">
+            <!-- 1) 音質違い重複 -->
+            <TabItem Header="音質違い重複 (足切り整理)">
+                <DockPanel IsEnabled="{Binding IsIdle}">
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6"
+                            Padding="8" Margin="0,0,0,6">
+                        <WrapPanel>
+                            <TextBlock Text="足切り方針:" Classes="fieldLabel" FontWeight="SemiBold"/>
+                            <ComboBox Width="340" ItemsSource="{Binding PrunePolicyOptions}" SelectedItem="{Binding PrunePolicyLabel}"
+                                      Margin="0,0,8,2"/>
+                            <TextBlock Text="上限ビットレート:" Classes="fieldLabel"/>
+                            <ComboBox Width="75" ItemsSource="{Binding BitrateThresholds}" SelectedItem="{Binding MaxPruneBitrateKbps}"
+                                      Margin="0,0,4,2"/>
+                            <TextBlock Text="kbps" Classes="fieldLabel" Margin="0,0,10,2"/>
+                            <Button Content="足切り推奨のみ選択" Classes="small" Command="{Binding SelectRecommendedPruneCommand}"/>
+                            <Button Content="解除" Classes="small" Command="{Binding ClearQualityDupSelectionCommand}"/>
+                            <local:IconButton Content="チェック曲をゴミ箱へ" Classes="accent" Icon="{StaticResource Icon.Delete24}" Padding="10,4"
+                                              Margin="8,0,6,2" Command="{Binding RecycleQualityDupsCommand}"/>
+                            <local:IconButton Content="退避フォルダへ移動" Icon="{StaticResource Icon.FolderArrowRight24}" Padding="10,4"
+                                              Margin="0,0,0,2" Command="{Binding MoveQualityDupsToTrashCommand}"/>
+                        </WrapPanel>
+                    </Border>
+                    <Grid>
+                        <TextBlock Text="音質・形式が異なる同一曲の重複はありません。" Classes="hint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   IsVisible="{Binding QualityDupRows.Count, Converter={StaticResource Truthy}, ConverterParameter=Invert}"/>
+                        <DataGrid ItemsSource="{Binding QualityDupRows}" AutoGenerateColumns="False" HeadersVisibility="Column"
+                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
+                                  BorderBrush="{DynamicResource BorderBrush}"
+                                  IsVisible="{Binding QualityDupRows.Count, Converter={StaticResource Truthy}}">
+                            <DataGrid.Styles>
+                                <Style Selector="DataGridRow" x:DataType="vm:QualityDupRowViewModel">
+                                    <Setter Property="Background"
+                                            Value="{Binding IsAlternateGroup, Converter={x:Static local:Converters.QualityDupGroupBg}}"/>
+                                </Style>
+                            </DataGrid.Styles>
+                            <DataGrid.Columns>
+                                <DataGridCheckBoxColumn Header="足切り" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
+                                                        Width="52"/>
+                                <DataGridTemplateColumn Header="判定" Width="88">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="4" Padding="6,1" Margin="2" HorizontalAlignment="Left"
+                                                    Background="{Binding StatusColor}">
+                                                <TextBlock Text="{Binding QualityBadge}" Foreground="White" FontSize="11"
+                                                           FontWeight="SemiBold"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="曲名" Binding="{Binding GroupTitle}" IsReadOnly="True" Width="170"/>
+                                <DataGridTextColumn Header="アーティスト" Binding="{Binding Artist}" IsReadOnly="True" Width="135"/>
+                                <DataGridTextColumn Header="アルバム" Binding="{Binding Album}" IsReadOnly="True" Width="145"/>
+                                <DataGridTextColumn Header="形式 / スペック" Binding="{Binding FormatSpec}" IsReadOnly="True" Width="135"/>
+                                <DataGridTextColumn Header="サイズ" Binding="{Binding FileSizeText}" IsReadOnly="True" Width="74"/>
+                                <DataGridTextColumn Header="方針判定" Binding="{Binding ActionReason}" IsReadOnly="True" Width="200"/>
+                                <DataGridTextColumn Header="ファイル場所" Binding="{Binding CurrentPath}" IsReadOnly="True" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+            <!-- 2) アルバム完全性 -->
+            <TabItem Header="アルバム完全性 (欠番・ジャケ・CUE)">
+                <DockPanel IsEnabled="{Binding IsIdle}">
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6"
+                            Padding="8" Margin="0,0,0,6">
+                        <WrapPanel>
+                            <Border Background="#FEE2E2" CornerRadius="4" Padding="8,2" Margin="0,0,6,2">
+                                <TextBlock Text="{Binding MissingTrackAlbums, StringFormat='トラック欠番: {0} アルバム'}" Foreground="#991B1B"
+                                           FontWeight="SemiBold"/>
+                            </Border>
+                            <Border Background="#FEF3C7" CornerRadius="4" Padding="8,2" Margin="0,0,6,2">
+                                <TextBlock Text="{Binding ArtworkProblemAlbums, StringFormat='ジャケ問題: {0} アルバム'}" Foreground="#92400E"
+                                           FontWeight="SemiBold"/>
+                            </Border>
+                            <Border Background="#FFEDD5" CornerRadius="4" Padding="8,2" Margin="0,0,12,2">
+                                <TextBlock Text="{Binding BrokenCueAlbums, StringFormat='CUE 参照切れ: {0} アルバム'}" Foreground="#9A3412"
+                                           FontWeight="SemiBold"/>
+                            </Border>
+                            <TextBlock Text="ジャケット最低解像度:" Classes="fieldLabel"/>
+                            <ComboBox Width="78" ItemsSource="{Binding CoverResolutionThresholds}"
+                                      SelectedItem="{Binding MinCoverResolutionPx}" Margin="0,0,4,2"/>
+                            <TextBlock Text="px 未満を警告" Classes="fieldLabel"/>
+                        </WrapPanel>
+                    </Border>
+                    <Grid>
+                        <TextBlock Text="欠番・低解像度/プログレッシブジャケ・CUE 参照切れのあるアルバムは見つかりませんでした！" Classes="hint" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding IntegrityRows.Count, Converter={StaticResource Truthy}, ConverterParameter=Invert}"/>
+                        <DataGrid ItemsSource="{Binding IntegrityRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  HorizontalGridLinesBrush="{DynamicResource GridLineBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                  IsVisible="{Binding IntegrityRows.Count, Converter={StaticResource Truthy}}">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="区分" Width="88">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="4" Padding="6,1" Margin="2" HorizontalAlignment="Left"
+                                                    Background="{Binding CategoryColor}">
+                                                <TextBlock Text="{Binding CategoryBadge}" Foreground="White" FontSize="11"
+                                                           FontWeight="SemiBold"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="アルバム名" Binding="{Binding AlbumName}" Width="220"/>
+                                <DataGridTextColumn Header="曲数" Binding="{Binding TrackCount}" Width="50"/>
+                                <DataGridTextColumn Header="検出された問題" Binding="{Binding ProblemSummary}" Width="*"/>
+                                <DataGridTemplateColumn Header="" Width="86">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button Content="フォルダ開く" Margin="2" Padding="6,1"
+                                                    Command="{Binding $parent[v:HealthView].((vm:LibraryHealthViewModel)DataContext).OpenIntegrityFolderCommand}"
+                                                    CommandParameter="{Binding}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+            <!-- 3) 作品・シリーズ -->
+            <TabItem Header="作品・シリーズ整理 (Grouping)">
+                <DockPanel IsEnabled="{Binding IsIdle}">
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6"
+                            Padding="8" Margin="0,0,0,6">
+                        <WrapPanel>
+                            <CheckBox Content="未設定のアルバムのみ表示" IsChecked="{Binding OnlyMissingSeries}"/>
+                            <Button Content="全選択" Classes="small" Command="{Binding SelectAllSeriesCommand}"/>
+                            <Button Content="解除" Classes="small" Command="{Binding ClearSeriesCommand}"/>
+                            <local:IconButton Content="チェックしたアルバムへ作品名を一括書き込み" Classes="accent" Icon="{StaticResource Icon.Save24}"
+                                              Padding="12,4" Margin="8,0,0,2" Command="{Binding ApplySeriesCommand}"
+                                              ToolTip.Tip="Grouping タグへ書き込みます。ライブラリタブの作品絞り込みや {series} テンプレートで使えます"/>
+                        </WrapPanel>
+                    </Border>
+                    <DataGrid ItemsSource="{Binding SeriesRows}" AutoGenerateColumns="False" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
+                              BorderBrush="{DynamicResource BorderBrush}">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="対象" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
+                                                    Width="46"/>
+                            <DataGridTextColumn Header="アルバム名" Binding="{Binding AlbumName}" IsReadOnly="True" Width="280"/>
+                            <DataGridTextColumn Header="曲数" Binding="{Binding TrackCount}" IsReadOnly="True" Width="50"/>
+                            <DataGridTextColumn Header="現在の Grouping" Binding="{Binding CurrentGrouping}" IsReadOnly="True" Width="170"/>
+                            <DataGridTextColumn Header="書き込む作品・シリーズ名（クリックして編集可）"
+                                                Binding="{Binding TargetSeries, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <!-- 4) 文字化け修復 -->
+            <TabItem Header="文字化け修復 (Shift-JIS)">
+                <DockPanel IsEnabled="{Binding IsIdle}">
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6"
+                            Padding="8" Margin="0,0,0,6">
+                        <WrapPanel>
+                            <TextBlock Text="Shift-JIS / UTF-8 の文字コード誤読による文字化けタグを検出します。" Classes="hint" VerticalAlignment="Center"
+                                       Margin="0,0,12,0"/>
+                            <local:IconButton Content="チェックした文字化けを一括修復 (Undo対応)" Classes="accent" Icon="{StaticResource Icon.Wand24}"
+                                              Padding="12,4" Command="{Binding FixMojibakeCommand}"/>
+                        </WrapPanel>
+                    </Border>
+                    <Grid>
+                        <TextBlock Text="文字化けしているタグは検出されませんでした！" Classes="hint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   IsVisible="{Binding MojibakeRows.Count, Converter={StaticResource Truthy}, ConverterParameter=Invert}"/>
+                        <DataGrid ItemsSource="{Binding MojibakeRows}" AutoGenerateColumns="False" HeadersVisibility="Column"
+                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
+                                  BorderBrush="{DynamicResource BorderBrush}"
+                                  IsVisible="{Binding MojibakeRows.Count, Converter={StaticResource Truthy}}">
+                            <DataGrid.Columns>
+                                <DataGridCheckBoxColumn Header="修復" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
+                                                        Width="46"/>
+                                <DataGridTextColumn Header="ファイル名" Binding="{Binding FileName}" IsReadOnly="True" Width="210"/>
+                                <DataGridTextColumn Header="修復プレビュー（変換前 → 変換後）" Binding="{Binding DiffSummary}" IsReadOnly="True" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+            <!-- 5) ReplayGain 解析 -->
+            <TabItem Header="ReplayGain 解析 (EBU R128)">
+                <DockPanel IsEnabled="{Binding IsIdle}">
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="6"
+                            Padding="8" Margin="0,0,0,6">
+                        <WrapPanel>
+                            <CheckBox Content="ReplayGain 未計算の曲のみ表示" IsChecked="{Binding OnlyMissingReplayGain}"/>
+                            <Button Content="全選択" Classes="small" Command="{Binding SelectAllReplayGainCommand}"/>
+                            <Button Content="解除" Classes="small" Command="{Binding ClearReplayGainCommand}"/>
+                            <local:IconButton Content="チェック曲の ReplayGain を解析してタグ書き込み" Classes="accent"
+                                              Icon="{StaticResource Icon.SoundWaveCircle24}" Padding="12,4" Margin="8,0,0,2"
+                                              Command="{Binding AnalyzeReplayGainCommand}"
+                                              ToolTip.Tip="EBU R128 基準 (-18 LUFS) でトラック＆アルバム音量を計算しタグへ書き込みます（音声データ無劣化・Undo対応）"/>
+                        </WrapPanel>
+                    </Border>
+                    <DataGrid ItemsSource="{Binding ReplayGainRows}" AutoGenerateColumns="False" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
+                              BorderBrush="{DynamicResource BorderBrush}">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="解析" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
+                                                    Width="46"/>
+                            <DataGridTextColumn Header="曲名" Binding="{Binding Title}" IsReadOnly="True" Width="210"/>
+                            <DataGridTextColumn Header="アーティスト" Binding="{Binding Artist}" IsReadOnly="True" Width="160"/>
+                            <DataGridTextColumn Header="アルバム" Binding="{Binding Album}" IsReadOnly="True" Width="190"/>
+                            <DataGridTextColumn Header="形式" Binding="{Binding Format}" IsReadOnly="True" Width="64"/>
+                            <DataGridTextColumn Header="Track Gain" Binding="{Binding TrackGain}" IsReadOnly="True" Width="105"/>
+                            <DataGridTextColumn Header="Album Gain" Binding="{Binding AlbumGain}" IsReadOnly="True" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</UserControl>

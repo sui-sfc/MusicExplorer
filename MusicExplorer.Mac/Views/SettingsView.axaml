@@ -1,0 +1,82 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicExplorer.Presentation.ViewModels" xmlns:v="using:MusicExplorer.Mac.Views"
+             xmlns:local="using:MusicExplorer.Mac" xmlns:core="using:Explorer.Common" x:Class="MusicExplorer.Mac.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8" MaxWidth="920" HorizontalAlignment="Left">
+            <TextBlock Classes="sectionHeader" Text="確認・警告ダイアログと通知の設定" Margin="0,0,0,4" FontSize="15"/>
+            <TextBlock Text="各操作の確認ダイアログや完了通知を個別にオン／オフできます。変更は自動的に保存されます。" Classes="hint" Margin="0,0,0,10"/>
+            <!-- プリセットとサマリー -->
+            <Border BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="8"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" Padding="12,10" Margin="0,0,0,12">
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding WarningSummaryText}" FontWeight="SemiBold" FontSize="13"/>
+                        <TextBlock Text="{Binding StatusText}" Classes="hint" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <local:IconButton Content="すべてオン" Icon="{StaticResource Icon.Checkmark24}" Padding="10,4" Margin="0,0,6,0"
+                                          Command="{Binding EnableAllWarningsCommand}" ToolTip.Tip="すべての確認ダイアログと完了通知を有効にします"/>
+                        <Button Content="確認を最小限にする" Classes="accent" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding MinimizeWarningsCommand}"
+                                ToolTip.Tip="転送・タグ書き込み等の通常確認をオフにし、移動・削除・未保存破棄・処理中終了などの事故防止確認だけを残します"/>
+                        <Button Content="既定値に戻す" Classes="small" Margin="0" Command="{Binding ResetWarningsCommand}"/>
+                    </WrapPanel>
+                </DockPanel>
+            </Border>
+            <!-- プレイヤー転送・同期 -->
+            <Border Classes="chartCard" Margin="0,0,0,10" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Classes="sectionHeader" Text="オーディオプレイヤー転送・同期" Margin="0,0,0,6"/>
+                    <CheckBox Content="プレイヤーへの転送前に確認する（転送先・曲数・容量）" IsChecked="{Binding ConfirmBeforePlayerTransfer}" Margin="0,2"/>
+                    <CheckBox Content="タグ更新のプレイヤー上書き同期前に確認する" IsChecked="{Binding ConfirmBeforePlayerTagSync}" Margin="0,2"/>
+                    <CheckBox Content="プレイヤーから PC へのコピー／ストレージ間コピー前に確認する" IsChecked="{Binding ConfirmBeforePlayerPull}" Margin="0,2"/>
+                    <CheckBox Content="プレイヤー転送・同期完了時に結果ダイアログを表示する（オフ時はステータスバーのみ）" IsChecked="{Binding NotifyOnPlayerTransferComplete}"
+                              Margin="0,2"/>
+                    <CheckBox Content="オーディオプレイヤー接続時に上部の検出バナーを表示する" IsChecked="{Binding ShowPlayerConnectedBanner}" Margin="0,2"/>
+                </StackPanel>
+            </Border>
+            <!-- タグ編集・歌詞・健康診断 -->
+            <Border Classes="chartCard" Margin="0,0,0,10" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Classes="sectionHeader" Text="タグ整備・歌詞・健康診断" Margin="0,0,0,6"/>
+                    <CheckBox Content="タグの一括書き込み前に確認する（クレジット適用・表記統一・AlbumArtist 修正など）" IsChecked="{Binding ConfirmBeforeTagWrite}"
+                              Margin="0,2"/>
+                    <CheckBox Content="複数曲の歌詞まとめダウンロード前に確認する" IsChecked="{Binding ConfirmBeforeLyricsDownload}" Margin="0,2"/>
+                    <CheckBox Content="健康診断での修復・作品シリーズ設定・ReplayGain 書き込み前に確認する" IsChecked="{Binding ConfirmBeforeHealthWrite}" Margin="0,2"/>
+                </StackPanel>
+            </Border>
+            <!-- 安全・事故防止 -->
+            <Border Classes="chartCard" Margin="0,0,0,10" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Classes="sectionHeader" Text="安全・事故防止（削除・移動・未保存破棄）" Margin="0,0,0,6"/>
+                    <CheckBox Content="MOVE（元ファイルの移動）・ゴミ箱や退避フォルダへの移動の前に確認する" IsChecked="{Binding ConfirmBeforeDestructiveOperation}"
+                              Margin="0,2"/>
+                    <TextBlock Classes="hint" TextWrapping="Wrap" Margin="22,0,0,4"
+                               Text="次の操作は元に戻せない・検証を省くため、この設定に関係なく必ず確認します：高速直接移動、プレイヤーからの移動（プレイヤー側の削除）、MTP 接続のプレイヤーでのタグ更新同期、履歴の削除。"/>
+                    <CheckBox Content="未保存のタグ編集がある状態で終了・切替するときに確認する" IsChecked="{Binding ConfirmOnUnsavedTagDiscard}" Margin="0,2"/>
+                    <CheckBox Content="スキャン・転送・整理などの処理中にアプリを閉じようとしたときに確認する" IsChecked="{Binding ConfirmOnExitWhileRunning}" Margin="0,2"/>
+                </StackPanel>
+            </Border>
+            <!-- 外観・設定ファイル -->
+            <Border Classes="chartCard" Margin="0,0,0,10" Padding="14,10">
+                <StackPanel>
+                    <TextBlock Classes="sectionHeader" Text="外観・設定ファイル" Margin="0,0,0,6"/>
+                    <CheckBox Content="ダークテーマを使用する" IsChecked="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).IsDarkTheme}"
+                              Margin="0,2,0,8"/>
+                    <TextBlock Text="設定ファイルの保存先:" Classes="hint" Margin="0,0,0,4"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <local:IconButton Content="設定ファイルを開く" Icon="{StaticResource Icon.FolderOpen24}" Padding="10,4" Margin="0,0,6,0"
+                                              Command="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).OpenPreferencesFileCommand}"/>
+                            <Button Content="データフォルダを開く" Classes="small" Margin="0"
+                                    Command="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).OpenDataFolderCommand}"/>
+                        </StackPanel>
+                        <TextBox Text="{Binding PreferencesPath, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource MonoFont}"
+                                 Background="{DynamicResource PanelBrush}" VerticalContentAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

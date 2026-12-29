@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- 画面は Avalonia。Linux でもビルドと画面テストができる。配布物（.app）は macos/build-app.sh で作る -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MusicExplorer</AssemblyName>
+    <RootNamespace>MusicExplorer.Mac</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- バージョンは Windows 版と同じものを使う -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../MusicExplorer/MusicExplorer.csproj')), '&lt;Version&gt;([^&lt;]+)').Groups[1].Value)</Version>
+    <Product>MusicExplorer</Product>
+    <Authors>sui-sfc</Authors>
+    <Copyright>Copyright (c) 2026 sui-sfc</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+
+  <!-- 配布用。使っていない .NET の部品を除いて小さくする（リフレクションを使うアプリ自身やライブラリは削らない） -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <TrimmerRootDescriptor Include="TrimmerRoots.xml" />
+  </ItemGroup>
+
+  <!-- 画面の動き（ViewModel）は Windows 版とソースを共有する。OS ごとの差は GlobalUsings.cs の別名で吸収する -->
+  <ItemGroup>
+    <Compile Include="..\MusicExplorer\Presentation\ViewModels\*.cs" LinkBase="ViewModels" />
+    <Compile Include="..\MusicExplorer\Presentation\Services\ArtworkLoader.cs" LinkBase="Services" />
+    <Compile Include="..\MusicExplorer\Presentation\Services\FileReservations.cs" LinkBase="Services" />
+    <Compile Include="..\MusicExplorer\Presentation\Themes\AppColors.cs" LinkBase="Themes" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MusicExplorer.Mac.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Explorer.Common" />
+    <Using Include="Explorer.Common.Mac" />
+    <ProjectReference Include="..\MusicExplorer.Core\MusicExplorer.Core.csproj" />
+    <ProjectReference Include="..\Common\Explorer.Common.Mac\Explorer.Common.Mac.csproj" />
+  </ItemGroup>
+
+</Project>

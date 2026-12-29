@@ -249,6 +249,21 @@ public sealed class FileOperator : IFileOperator
         _createdDirs[dir] = 0;
     }
 
+    /// <summary>
+    /// 別ドライブへの移動の仕上げとして元ファイルを消す。消せなければ、記録に残らないコピーができないよう
+    /// 作ったコピーを片付けてからエラーにする。元ファイルが残っていると確かめられないときは、コピーを消さない。
+    /// </summary>
+    public static void DeleteMovedSource(string src, string copy, Action<string>? delete = null)
+    {
+        try { (delete ?? File.Delete)(src); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!File.Exists(src)) return;
+            TryDelete(copy);
+            throw new IOException($"元のファイルを削除できないため、移動を取りやめました（読み取り専用か、使用中の可能性があります）: {src}", ex);
+        }
+    }
+
     private async Task<FileOpResult> MoveCoreAsync(string src, string dest, bool verify,
         string? knownSourceHash, bool skipIdentical, bool fastCrossVolume, CancellationToken ct)
     {
@@ -262,7 +277,7 @@ public sealed class FileOperator : IFileOperator
                 ? await CopyFastNoHashAsync(src, dest, skipIdentical, ct).ConfigureAwait(false)
                 : await CopyCoreAsync(src, dest, verify: true, knownSourceHash, skipIdentical, flushToDisk: true, ct).ConfigureAwait(false);
             if (copied.Outcome == FileOpOutcome.Done)
-                File.Delete(src);
+                DeleteMovedSource(src, copied.Path);
             return copied;
         }
 
@@ -491,9 +506,9 @@ public sealed class FileOperator : IFileOperator
 
     private static void CopyTimestamps(FileInfo source, string dest)
     {
-        // 作成日時を設定できない OS（Linux など）では SetCreationTimeUtc が更新日時を書き換えてしまうため、
-        // 作成日時は Windows でだけ、更新日時より先に設定する
-        if (OperatingSystem.IsWindows())
+        // 作成日時を設定できない OS（Linux）では SetCreationTimeUtc が更新日時を書き換えてしまうため、
+        // 作成日時は Windows と macOS でだけ、更新日時より先に設定する
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
             try { File.SetCreationTimeUtc(dest, source.CreationTimeUtc); } catch { }
         try { File.SetLastWriteTimeUtc(dest, source.LastWriteTimeUtc); } catch { }
     }

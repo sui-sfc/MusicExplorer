@@ -1,0 +1,113 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 両アプリ共通の見た目。使い方: App.axaml の Application.Styles で、FluentTheme と DataGrid のテーマのあとに読み込む -->
+    <Styles.Resources>
+        <FontFamily x:Key="Mono">Menlo, Hiragino Sans, monospace</FontFamily>
+    </Styles.Resources>
+
+    <Style Selector="TextBlock.SectionHeader">
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Margin" Value="0,14,0,6"/>
+        <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.FieldLabel">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Foreground" Value="{DynamicResource HeadingBrush}"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+    </Style>
+    <Style Selector="TextBlock.Hint">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <Style Selector="TextBox, ComboBox, CalendarDatePicker, Button, ToggleButton, DropDownButton">
+        <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style Selector="TextBox">
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="CheckBox">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="MinHeight" Value="26"/>
+        <Setter Property="Margin" Value="0,0,16,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="RadioButton">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="MinHeight" Value="26"/>
+    </Style>
+    <Style Selector="TabItem">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="Padding" Value="12,0"/>
+    </Style>
+
+    <Style Selector="Button.SmallButton">
+        <Setter Property="Padding" Value="12,5"/>
+        <Setter Property="Margin" Value="6,0,0,0"/>
+        <Setter Property="MinWidth" Value="60"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
+
+    <!-- アイコン付きのボタン。Tag に図形（Geometry）、Content に文言を入れる -->
+    <Style Selector="Button.icon">
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="ContentTemplate">
+            <DataTemplate x:DataType="x:String">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Width="16" Height="16" Data="{Binding $parent[Button].((Geometry)Tag)}"/>
+                    <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DataTemplate>
+        </Setter>
+    </Style>
+
+    <Style Selector="Button.LinkButton">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+                <TextBlock Text="{TemplateBinding Content}" TextDecorations="Underline" Background="Transparent"/>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <!-- 選択の色や余白を付けず、中身だけを並べる一覧（ひな形の部品に名前を付けると、標準のマウスオーバーの色が付いてしまう） -->
+    <Style Selector="ListBox.Plain > ListBoxItem">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ListBoxItem">
+                <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <!-- ログのように行を詰める一覧 -->
+    <Style Selector="ListBox.Dense > ListBoxItem">
+        <Setter Property="Padding" Value="4,1"/>
+        <Setter Property="MinHeight" Value="0"/>
+    </Style>
+
+    <Style Selector="DataGridColumnHeader">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="MinHeight" Value="28"/>
+    </Style>
+    <Style Selector="DataGridCell">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="MinHeight" Value="26"/>
+    </Style>
+
+    <!-- 境目のつまみ（GridSplitter のひな形の中の Border に付ける） -->
+    <Style Selector="GridSplitter Border.Grip">
+        <Setter Property="Width" Value="2"/>
+        <Setter Property="Height" Value="40"/>
+        <Setter Property="CornerRadius" Value="1"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Background" Value="{DynamicResource BorderBrush}"/>
+    </Style>
+    <Style Selector="GridSplitter:pointerover Border.Grip">
+        <Setter Property="Height" Value="80"/>
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+</Styles>

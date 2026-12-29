@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace Explorer.Common.Wpf;
+namespace Explorer.Common;
 
 public abstract class ViewModelBase : INotifyPropertyChanged
 {

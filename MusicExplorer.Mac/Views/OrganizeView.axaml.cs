@@ -1,0 +1,48 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using MusicExplorer.Presentation.ViewModels;
+
+namespace MusicExplorer.Mac.Views;
+
+public partial class OrganizeView : UserControl
+{
+    public OrganizeView()
+    {
+        InitializeComponent();
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DropEvent, OnDrop);
+    }
+
+    public void ScrollLogToEnd()
+    {
+        if (LogListBox.ItemCount > 0) LogListBox.ScrollIntoView(LogListBox.ItemCount - 1);
+    }
+
+    private void OnAssetsGridDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && AssetsGrid.SelectedItem is { } item && vm.OpenFileCommand.CanExecute(item))
+            vm.OpenFileCommand.Execute(item);
+    }
+
+    /// <summary>フォルダを受け取る入力欄（Tag に Input / Output / Trash が付いている）</summary>
+    private static string? DropTarget(DragEventArgs e) =>
+        (e.Source as Control)?.FindAncestorOfType<TextBox>(includeSelf: true)?.Tag as string;
+
+    private static void OnDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = DropTarget(e) != null && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Link : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        if (DropTarget(e) is { } target && DataContext is MainViewModel vm
+            && e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath() is { } path)
+        {
+            vm.SetDroppedFolder(target, path);
+            e.Handled = true;
+        }
+    }
+}

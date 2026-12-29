@@ -30,9 +30,24 @@ public static class PathUtil
         return c.StartsWith(prefix, Comparison);
     }
 
+    /// <summary>
+    /// path のあるボリュームの一番上のフォルダ（Windows は「C:\」や「\\server\share」、macOS は「/」や「/Volumes/名前」）。
+    /// Windows 以外の Path.GetPathRoot は、外付けドライブでもカードでも「/」になってしまうので使えない
+    /// </summary>
+    public static string VolumeRoot(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows()) return Path.GetPathRoot(full) ?? "";
+        try { return VolumeRoot(full, DriveInfo.GetDrives().Select(d => d.Name)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "/"; }
+    }
+
+    /// <summary>マウント先のうち、path を含む最も深いもの</summary>
+    internal static string VolumeRoot(string fullPath, IEnumerable<string> mountPoints) =>
+        mountPoints.Where(m => IsSameOrUnder(fullPath, m)).MaxBy(m => m.Length) ?? "/";
+
     public static bool SameVolume(string a, string b) =>
-        string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)),
-            StringComparison.OrdinalIgnoreCase);
+        string.Equals(VolumeRoot(a), VolumeRoot(b), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>空になったフォルダを stopAt の手前まで削除する</summary>
     public static void DeleteEmptyParents(string? directory, string stopAt)
@@ -43,8 +58,9 @@ public static class PathUtil
                    && IsSameOrUnder(directory, stopAt)
                    && !PathEquals(directory, stopAt)
                    && Directory.Exists(directory)
-                   && !Directory.EnumerateFileSystemEntries(directory).Any())
+                   && Directory.EnumerateFileSystemEntries(directory).All(IsFinderFile))
             {
+                foreach (var file in Directory.EnumerateFiles(directory).ToList()) File.Delete(file);
                 Directory.Delete(directory);
                 directory = Path.GetDirectoryName(directory);
             }
@@ -52,4 +68,8 @@ public static class PathUtil
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
+
+    /// <summary>Finder がフォルダの表示設定を覚えておくためのファイル。これだけが残ったフォルダは空とみなす</summary>
+    private static bool IsFinderFile(string path) =>
+        OperatingSystem.IsMacOS() && Path.GetFileName(path) == ".DS_Store" && File.Exists(path);
 }
