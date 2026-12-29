@@ -77,6 +77,14 @@ internal static class ScreenshotRunner
                     Save(window, Path.Combine(outputDir, $"{tab.Name}{(dark ? "-dark" : "")}.png"));
                 }
             }
+            tabs.SelectedItem = window.FindControl<TabItem>("OrganizeTab");
+            await Task.Delay(300);
+            var organize = window.GetVisualDescendants().OfType<OrganizeView>().Single();
+            organize.FindControl<Expander>("OptionsExpander")!.IsExpanded = true;
+            await Task.Delay(700);
+            Save(window, Path.Combine(outputDir, "OrganizeTab-options.png"));
+            Check(organize.FindControl<ListBox>("LogListBox")!.Bounds.Height >= 100, "詳細オプションを開いても実行ログが見える");
+
             if (File.Exists(AppPaths.CrashLog)) throw new InvalidOperationException(File.ReadAllText(AppPaths.CrashLog));
         }
         catch (Exception ex)

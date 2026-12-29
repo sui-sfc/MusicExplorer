@@ -104,7 +104,7 @@
                     <!-- モード・同時処理数 -->
                     <TextBlock Grid.Row="5" Text="モード" Classes="fieldLabel"/>
                     <WrapPanel Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,2">
-                        <ComboBox Width="250" ItemsSource="{Binding OperationModes}" SelectedItem="{Binding OperationMode}">
+                        <ComboBox Width="250" VerticalAlignment="Center" ItemsSource="{Binding OperationModes}" SelectedItem="{Binding OperationMode}">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding Converter={x:Static local:Converters.ModeDisplay}}"/>
@@ -147,6 +147,7 @@
                     <!-- 詳細オプション -->
                     <Expander x:Name="OptionsExpander" Grid.Row="7" Grid.ColumnSpan="3" Header="詳細オプション（ジャケット・歌詞・CUE / LOG・安全設定）"
                               Margin="0,6,0,0">
+                        <ScrollViewer x:Name="OptionsScroll">
                         <StackPanel Margin="4,6,0,0">
                             <TextBlock Text="アルバムジャケット・付属ファイル" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"
                                        Margin="0,0,0,2"/>
@@ -201,6 +202,7 @@
                                 <Button Content="設定・データの保存フォルダを開く" Classes="link" Command="{Binding OpenDataFolderCommand}"/>
                             </WrapPanel>
                         </StackPanel>
+                        </ScrollViewer>
                     </Expander>
                 </Grid>
                 <!-- 操作ボタン -->
@@ -284,10 +286,10 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="core:LogEntry">
                                 <!-- 数字と日本語で文字の高さが違っても行が揃うように、1 つの TextBlock にまとめる -->
-                                <TextBlock>
+                                <TextBlock Foreground="{Binding Level, Converter={StaticResource LogLevelToBrush}}">
                                     <Run Text="{Binding Time, StringFormat='{}{0:HH:mm:ss}'}" Foreground="#94A3B8"/>
-                                    <Run Text="{Binding LevelTag, Mode=OneWay}" Foreground="{Binding Level, Converter={StaticResource LogLevelToBrush}}"/>
-                                    <Run Text="{Binding Message, Mode=OneWay}" Foreground="{Binding Level, Converter={StaticResource LogLevelToBrush}}"/>
+                                    <Run Text="{Binding LevelTag, Mode=OneWay}"/>
+                                    <Run Text="{Binding Message, Mode=OneWay}"/>
                                 </TextBlock>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -363,9 +365,9 @@
                     <StackPanel Orientation="Horizontal">
                         <PathIcon Data="{StaticResource Icon.Copy24}" Width="16" Height="16" Margin="0,0,6,0"/>
                         <TextBlock Text="重複"/>
-                        <Border Background="#EA580C" CornerRadius="8" Padding="6,0" Margin="4,0,0,0"
+                        <Border Background="#EA580C" CornerRadius="8" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center"
                                 IsVisible="{Binding DuplicateGroups.Count, Converter={StaticResource Truthy}}">
-                            <TextBlock Text="{Binding DuplicateGroups.Count}" Foreground="White" FontSize="11"/>
+                            <TextBlock Text="{Binding DuplicateGroups.Count}" Foreground="White" FontSize="11" VerticalAlignment="Center"/>
                         </Border>
                     </StackPanel>
                 </TabItem.Header>

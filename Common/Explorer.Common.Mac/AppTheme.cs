@@ -55,7 +55,12 @@ public static class AppTheme
         if (_applied == dark) return;
         _applied = dark;
         foreach (var c in _colors)
-            app.Resources[c.Key] = Avalonia.Media.Brush.Parse(dark ? c.Dark : c.Light);
+        {
+            // ブラシは入れ替えずに色だけを変える。変換器（Brush）で渡したブラシは、入れ替えると前の配色のまま残る
+            var color = Color.Parse(dark ? c.Dark : c.Light);
+            if (app.Resources.TryGetValue(c.Key, out var value) && value is SolidColorBrush brush) brush.Color = color;
+            else app.Resources[c.Key] = new SolidColorBrush(color);
+        }
         Changed?.Invoke();
     }
 

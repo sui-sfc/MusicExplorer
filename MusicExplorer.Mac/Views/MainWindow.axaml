@@ -112,9 +112,9 @@
                     <StackPanel Orientation="Horizontal">
                         <PathIcon Data="{StaticResource Icon.FolderArrowRight24}" Width="16" Height="16" Margin="0,0,6,0"/>
                         <TextBlock Text="整理・取り込み"/>
-                        <Border Background="#EA580C" CornerRadius="8" Padding="6,0" Margin="4,0,0,0"
+                        <Border Background="#EA580C" CornerRadius="8" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center"
                                 IsVisible="{Binding DuplicateGroups.Count, Converter={StaticResource Truthy}}">
-                            <TextBlock Text="{Binding DuplicateGroups.Count}" Foreground="White" FontSize="11"/>
+                            <TextBlock Text="{Binding DuplicateGroups.Count}" Foreground="White" FontSize="11" VerticalAlignment="Center"/>
                         </Border>
                     </StackPanel>
                 </TabItem.Header>
@@ -126,9 +126,9 @@
                     <StackPanel Orientation="Horizontal">
                         <PathIcon Data="{StaticResource Icon.Headphones24}" Width="16" Height="16" Margin="0,0,6,0"/>
                         <TextBlock Text="プレイヤー"/>
-                        <Border Background="#15803D" CornerRadius="8" Padding="6,0" Margin="4,0,0,0"
+                        <Border Background="#15803D" CornerRadius="8" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center"
                                 IsVisible="{Binding Player.Storages.Count, Converter={StaticResource Truthy}}">
-                            <TextBlock Text="{Binding Player.Storages.Count}" Foreground="White" FontSize="11"/>
+                            <TextBlock Text="{Binding Player.Storages.Count}" Foreground="White" FontSize="11" VerticalAlignment="Center"/>
                         </Border>
                     </StackPanel>
                 </TabItem.Header>

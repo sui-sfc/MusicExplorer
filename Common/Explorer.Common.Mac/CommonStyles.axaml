@@ -1,6 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- 両アプリ共通の見た目。使い方: App.axaml の Application.Styles で、FluentTheme と DataGrid のテーマのあとに読み込む -->
     <Styles.Resources>
+        <!-- 並べ替えの矢印のために空けておく幅。標準の 32 では、細い列の見出しが欠ける -->
+        <x:Double x:Key="DataGridSortIconMinWidth">14</x:Double>
         <FontFamily x:Key="Mono">Menlo, Hiragino Sans, monospace</FontFamily>
     </Styles.Resources>
 
@@ -91,10 +93,16 @@
     <Style Selector="DataGridColumnHeader">
         <Setter Property="FontSize" Value="12"/>
         <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="Padding" Value="8,0,4,0"/>
     </Style>
     <Style Selector="DataGridCell">
         <Setter Property="FontSize" Value="12"/>
         <Setter Property="MinHeight" Value="26"/>
+    </Style>
+    <!-- 入りきらない文字は、途中で切れたと分かるように「…」を付ける -->
+    <Style Selector="DataGridCell TextBlock">
+        <Setter Property="Margin" Value="8,0,4,0"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
     </Style>
 
     <!-- 境目のつまみ（GridSplitter のひな形の中の Border に付ける） -->

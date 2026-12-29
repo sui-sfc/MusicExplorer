@@ -14,6 +14,7 @@
                 <ResourceInclude Source="avares://MusicExplorer/Icons.axaml"/>
             </ResourceDictionary.MergedDictionaries>
 
+            <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="Transparent"/>
             <x:Double x:Key="DataGridSortIconMinWidth">12</x:Double>
             <FontFamily x:Key="MonoFont">Menlo, Hiragino Sans, IPAGothic</FontFamily>
 

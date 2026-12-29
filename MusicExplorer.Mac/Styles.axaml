@@ -116,6 +116,10 @@
         <Setter Property="FontSize" Value="12.5"/>
         <Setter Property="MinHeight" Value="24"/>
     </Style>
+    <!-- 入りきらない文字は、途中で切れたと分かるように「…」を付ける -->
+    <Style Selector="DataGridCell TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
     <Style Selector="DataGridCell CheckBox">
         <Setter Property="Margin" Value="0"/>
     </Style>

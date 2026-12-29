@@ -27,7 +27,7 @@
                             Padding="8" Margin="0,0,0,6">
                         <WrapPanel>
                             <TextBlock Text="足切り方針:" Classes="fieldLabel" FontWeight="SemiBold"/>
-                            <ComboBox Width="340" ItemsSource="{Binding PrunePolicyOptions}" SelectedItem="{Binding PrunePolicyLabel}"
+                            <ComboBox Width="400" ItemsSource="{Binding PrunePolicyOptions}" SelectedItem="{Binding PrunePolicyLabel}"
                                       Margin="0,0,8,2"/>
                             <TextBlock Text="上限ビットレート:" Classes="fieldLabel"/>
                             <ComboBox Width="75" ItemsSource="{Binding BitrateThresholds}" SelectedItem="{Binding MaxPruneBitrateKbps}"
@@ -160,7 +160,7 @@
                               BorderBrush="{DynamicResource BorderBrush}">
                         <DataGrid.Columns>
                             <DataGridCheckBoxColumn Header="対象" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
-                                                    Width="46"/>
+                                                    Width="54"/>
                             <DataGridTextColumn Header="アルバム名" Binding="{Binding AlbumName}" IsReadOnly="True" Width="280"/>
                             <DataGridTextColumn Header="曲数" Binding="{Binding TrackCount}" IsReadOnly="True" Width="50"/>
                             <DataGridTextColumn Header="現在の Grouping" Binding="{Binding CurrentGrouping}" IsReadOnly="True" Width="170"/>

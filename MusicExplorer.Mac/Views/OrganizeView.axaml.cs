@@ -13,6 +13,8 @@ public partial class OrganizeView : UserControl
         InitializeComponent();
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        // 詳細オプションを開いても下の一覧がつぶれないように、画面の高さに合わせてスクロールさせる
+        SizeChanged += (_, e) => OptionsScroll.MaxHeight = Math.Max(140, e.NewSize.Height - 640);
     }
 
     public void ScrollLogToEnd()

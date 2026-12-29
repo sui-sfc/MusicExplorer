@@ -275,7 +275,7 @@
                               Classes="tagTable">
                         <DataGrid.Columns>
                             <DataGridCheckBoxColumn Header="対象" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
-                                                    Width="42"/>
+                                                    Width="54"/>
                             <DataGridTemplateColumn Header="状態" Width="74" SortMemberPath="RowStatusText">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -601,7 +601,7 @@
                               BorderBrush="{DynamicResource BorderBrush}">
                         <DataGrid.Columns>
                             <DataGridCheckBoxColumn Header="対象" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
-                                                    Width="46"/>
+                                                    Width="54"/>
                             <DataGridTextColumn Header="曲名" Binding="{Binding Title}" IsReadOnly="True" Width="210"/>
                             <DataGridTextColumn Header="アーティスト" Binding="{Binding Artist}" IsReadOnly="True" Width="170"/>
                             <DataGridTextColumn Header="アルバム" Binding="{Binding Album}" IsReadOnly="True" Width="190"/>
