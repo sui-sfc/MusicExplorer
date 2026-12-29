@@ -1,19 +1,19 @@
 #!/bin/bash
-# MusicExplorer.app を作って zip にする（macOS で実行する）
-# 使い方: MusicExplorer.Mac/macos/build-app.sh [arm64|x64] [出力先]   省略時はこの Mac の CPU 用を artifacts/ に作る
+# Apple シリコン用の MusicExplorer.app を作って zip にする。Mac でも Linux（CI）でも動く
+# 使い方: MusicExplorer.Mac/macos/build-app.sh [出力先]   省略時は artifacts/ に作る
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 project="$here/../MusicExplorer.Mac.csproj"
-arch="${1:-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)}"
-out="${2:-$here/../../artifacts}"
+out="${1:-$here/../../artifacts}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
-app="$out/$arch/MusicExplorer.app"
-rm -rf "$app"
+app="$out/MusicExplorer.app"
+zip="$out/MusicExplorer-macos-arm64.zip"
+rm -rf "$app" "$zip"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-dotnet publish "$project" -c Release -r "osx-$arch" -o "$app/Contents/MacOS"
+dotnet publish "$project" -c Release -r osx-arm64 -o "$app/Contents/MacOS"
 rm -f "$app/Contents/MacOS/"*.pdb
 
 version="$(dotnet msbuild "$project" -getProperty:Version)"
@@ -21,8 +21,13 @@ sed "s/@VERSION@/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
 cp "$here/AppIcon.icns" "$here/../../LICENSE" "$here/../../THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
 
 # Apple の開発者証明書は使わず、その場の署名（ad-hoc）だけを付ける。Apple シリコンでは署名がないと起動できない
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict "$app"
+if [ -z "${RCODESIGN:-}" ] && command -v codesign > /dev/null; then
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
+else
+    # Linux では https://github.com/indygreg/apple-platform-rs の rcodesign を使う（場所は環境変数 RCODESIGN で指定できる）
+    "${RCODESIGN:-rcodesign}" sign "$app"
+fi
 
-ditto -c -k --keepParent "$app" "$out/MusicExplorer-macos-$arch.zip"
-echo "$out/MusicExplorer-macos-$arch.zip"
+(cd "$out" && zip -qry "$zip" MusicExplorer.app)
+echo "$zip"

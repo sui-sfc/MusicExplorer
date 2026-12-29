@@ -90,9 +90,9 @@ D:\Music
 
 ## Mac で使う
 
-macOS 15 以降の Mac（Apple シリコン・Intel）で使えます。画面と機能は Windows 版とほぼ同じなので、このページの説明は「エクスプローラー → Finder」「Ctrl → ⌘」と読み替えてください（実行は `F5` のほか `⌘R` でもできます）。
+macOS 15 以降の Mac（M1 以降の Apple シリコン）で使えます。画面と機能は Windows 版とほぼ同じなので、このページの説明は「エクスプローラー → Finder」「Ctrl → ⌘」と読み替えてください（実行は `F5` のほか `⌘R` でもできます）。
 
-1. **[Releases](https://github.com/sui-sfc/MusicExplorer/releases/latest)** から、Apple シリコン（M1 以降）は `MusicExplorer-macos-arm64.zip`、Intel の Mac は `MusicExplorer-macos-x64.zip` をダウンロードして展開し、`MusicExplorer.app` を「アプリケーション」フォルダに入れます。
+1. **[Releases](https://github.com/sui-sfc/MusicExplorer/releases/latest)** から `MusicExplorer-macos-arm64.zip` をダウンロードして展開し、`MusicExplorer.app` を「アプリケーション」フォルダに入れます。
 2. Apple の公証を受けていないため、初回は「開いていません」という警告が出ます。「完了」を押し、「システム設定」→「プライバシーとセキュリティ」の下のほうにある「このまま開く」を押してください。
 
 Windows 版との違い:
