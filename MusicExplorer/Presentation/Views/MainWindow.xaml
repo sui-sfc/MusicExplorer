@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:MusicExplorer.Presentation.ViewModels"
-        xmlns:common="clr-namespace:Explorer.Common.Wpf;assembly=Explorer.Common.Wpf"
+        xmlns:core="clr-namespace:Explorer.Common;assembly=Explorer.Common"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
@@ -24,7 +24,7 @@
 
     <ui:FluentWindow.Resources>
         <!-- 横棒グラフ -->
-        <DataTemplate x:Key="BarTemplate" DataType="{x:Type common:BarItem}">
+        <DataTemplate x:Key="BarTemplate" DataType="{x:Type core:BarItem}">
             <Grid Margin="0,2" ToolTip="{Binding Tooltip}" Background="Transparent">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="195"/>
@@ -33,7 +33,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <Border Grid.Column="1" Background="{DynamicResource BarTrackBrush}" Height="16" CornerRadius="3">
-                    <Border Background="{Binding Fill}" CornerRadius="3" RenderTransformOrigin="0,0.5">
+                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" RenderTransformOrigin="0,0.5">
                         <Border.RenderTransform>
                             <ScaleTransform ScaleX="{Binding Ratio}"/>
                         </Border.RenderTransform>

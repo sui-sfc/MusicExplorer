@@ -2,10 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
-using System.Windows.Data;
 using System.Windows.Input;
-using System.Windows.Shell;
-using System.Windows.Threading;
 using MusicExplorer.Application;
 using MusicExplorer.Domain;
 using MusicExplorer.Domain.Entities;
@@ -13,7 +10,6 @@ using MusicExplorer.Domain.Enums;
 using MusicExplorer.Domain.Services;
 using MusicExplorer.Domain.ValueObjects;
 using MusicExplorer.Infrastructure;
-using MusicExplorer.Presentation.Converters;
 using MusicExplorer.Presentation.Services;
 
 namespace MusicExplorer.Presentation.ViewModels;
@@ -491,7 +487,7 @@ public sealed class MainViewModel : ViewModelBase
     // テンプレートプレビュー（ハイレゾ FLAC サンプル）
     private static readonly TrackAsset SampleTrack = new()
     {
-        SourcePath = @"C:\Downloads\01_So_What.flac",
+        SourcePath = Path.Combine("Downloads", "01_So_What.flac"),
         NormalizedArtist = "Miles Davis",
         NormalizedAlbumArtist = "Miles Davis",
         NormalizedGenre = "Jazz",
@@ -580,7 +576,7 @@ public sealed class MainViewModel : ViewModelBase
             if (DuplicateGroups.Count == 0) return "重複ファイルはありません";
             int extra = DuplicateGroups.Sum(g => g.Files.Count(f => f.CanRecycle));
             long wasted = DuplicateGroups.Sum(g => g.Files.Count > 0 ? g.Files[0].Asset.FileSize * g.Files.Count(f => f.CanRecycle) : 0);
-            return $"{DuplicateGroups.Count:N0} グループ / 余分なファイル {extra:N0} 件（削減できる容量: {FileSizeConverter.Format(wasted)}）";
+            return $"{DuplicateGroups.Count:N0} グループ / 余分なファイル {extra:N0} 件（削減できる容量: {ByteSize.Format(wasted)}）";
         }
     }
 
@@ -625,7 +621,7 @@ public sealed class MainViewModel : ViewModelBase
         }
         else
         {
-            _dispatcher.BeginInvoke(new Action(() =>
+            _dispatcher.InvokeAsync(new Action(() =>
             {
                 Logs.AddRange(entries);
                 LogAppended?.Invoke(this, EventArgs.Empty);
@@ -653,7 +649,7 @@ public sealed class MainViewModel : ViewModelBase
         }
 
         if (_dispatcher.CheckAccess()) Apply();
-        else _dispatcher.BeginInvoke(new Action(Apply));
+        else _dispatcher.InvokeAsync(new Action(Apply));
     }
 
     private void NotifyTaskStateChanged()
@@ -907,7 +903,7 @@ public sealed class MainViewModel : ViewModelBase
             }
         }
         if (schedule)
-            _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(FlushPendingLogs));
+            _dispatcher.InvokeAsync(FlushPendingLogs, DispatcherPriority.Background);
     }
 
     private void FlushPendingLogs()
@@ -1153,7 +1149,7 @@ public sealed class MainViewModel : ViewModelBase
     {
         if (param is not DuplicateFileViewModel file || !file.CanRecycle) return;
         if (Preferences.ConfirmBeforeDestructiveOperation
-            && !Dialogs.Confirm($"次の重複ファイルを Windows のごみ箱へ送りますか？\n\n{file.Path}", "ごみ箱へ移動"))
+            && !Dialogs.Confirm($"次の重複ファイルを {PlatformText.RecycleBin}へ送りますか？\n\n{file.Path}", "ごみ箱へ移動"))
             return;
         using var reservation = FileReservations.TryReserve("重複のごみ箱移動", FileAccessKind.Relocate, [file.Path]);
         if (reservation == null) return;
@@ -1173,7 +1169,7 @@ public sealed class MainViewModel : ViewModelBase
         var targets = DuplicateGroups.SelectMany(g => g.Files).Where(f => f.CanRecycle).ToList();
         if (targets.Count == 0) return;
         if (Preferences.ConfirmBeforeDestructiveOperation
-            && !Dialogs.Confirm($"余分な重複ファイル {targets.Count:N0} 件をすべて Windows のごみ箱へ送りますか？\n（ごみ箱から元に戻せます）", "重複をごみ箱へ", warning: true))
+            && !Dialogs.Confirm($"余分な重複ファイル {targets.Count:N0} 件をすべて {PlatformText.RecycleBin}へ送りますか？\n（ごみ箱から元に戻せます）", "重複をごみ箱へ", warning: true))
             return;
         using var reservation = FileReservations.TryReserve("重複のごみ箱移動", FileAccessKind.Relocate, targets.Select(t => t.Path));
         if (reservation == null) return;

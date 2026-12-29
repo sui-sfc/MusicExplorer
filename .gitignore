@@ -9,3 +9,4 @@ publish/
 *.db-shm
 TestResults/
 *.zip
+artifacts/

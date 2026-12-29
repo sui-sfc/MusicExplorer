@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 
-namespace Explorer.Common.Wpf;
+namespace Explorer.Common;
 
 /// <summary>大量追加・全件置換時に CollectionChanged を 1 回だけ発行する ObservableCollection（数万件の表示で画面が固まるのを防ぐ）</summary>
 public sealed class RangeObservableCollection<T> : ObservableCollection<T>

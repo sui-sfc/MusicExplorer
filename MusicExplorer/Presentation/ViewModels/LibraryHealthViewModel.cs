@@ -4,7 +4,6 @@ using MusicExplorer.Application;
 using MusicExplorer.Domain;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Infrastructure;
-using MusicExplorer.Presentation.Converters;
 using MusicExplorer.Presentation.Services;
 
 namespace MusicExplorer.Presentation.ViewModels;
@@ -31,7 +30,7 @@ public sealed class QualityDupRowViewModel : ViewModelBase
     public bool IsSelected { get => _isSelected; set => SetField(ref _isSelected, value); }
     public string FormatSpec => $"{Item.Track.Format} ({Item.Track.Spec})";
     public string QualityBadge => AudioFormats.QualityDisplayName(Item.Track.QualityTier);
-    public string FileSizeText => FileSizeConverter.Format(Item.Track.Asset.FileSize);
+    public string FileSizeText => ByteSize.Format(Item.Track.Asset.FileSize);
     public string ActionReason => Item.ActionReason;
     public bool IsRecommendedPrune => Item.RecommendedPrune;
     public bool IsHighestQuality => Item.IsHighestQuality;
@@ -431,8 +430,8 @@ public sealed class LibraryHealthViewModel : ViewModelBase
             if (string.IsNullOrWhiteSpace(trashDir)) return;
         }
 
-        var actionDesc = useTrashFolder ? $"退避フォルダ ({trashDir}) へ移動" : "Windows のごみ箱へ送る";
-        var totalSize = FileSizeConverter.Format(targets.Sum(r => r.Item.Track.Asset.FileSize));
+        var actionDesc = useTrashFolder ? $"退避フォルダ ({trashDir}) へ移動" : $"{PlatformText.RecycleBin}へ送る";
+        var totalSize = ByteSize.Format(targets.Sum(r => r.Item.Track.Asset.FileSize));
         if ((_preferences?.ConfirmBeforeDestructiveOperation ?? true) && !Dialogs.Confirm(
             $"チェックした {targets.Count:N0} 曲（計 {totalSize}）を {actionDesc} してもよろしいですか？\n" +
             "※ 上位音質のファイルはそのまま残ります。",

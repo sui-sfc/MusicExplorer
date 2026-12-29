@@ -19,6 +19,11 @@ MusicExplorer 本体は [MIT License](LICENSE) です。以下のオープンソ
 | [MediaDevices](https://github.com/Bassman2/MediaDevices) | MIT | Copyright (c) 2016-2026 Ralf Beckers |
 | [NAudio](https://github.com/naudio/NAudio) | MIT | Copyright (c) 2020 Mark Heath |
 | [WPF UI](https://github.com/lepoco/wpfui) | MIT | Copyright (c) 2021-2025 Leszek Pomianowski and WPF UI Contributors |
+| [Avalonia](https://github.com/AvaloniaUI/Avalonia)（macOS） | MIT | Copyright 2013-2026 The AvaloniaUI Project |
+| [SkiaSharp / HarfBuzzSharp](https://github.com/mono/SkiaSharp)（macOS） | MIT | Copyright (c) 2015-2016 Xamarin, Inc., Copyright (c) 2017-2018 Microsoft Corporation |
+| [Skia](https://skia.org/)（macOS） | BSD 3-Clause | Copyright (c) 2011 Google Inc. |
+| [HarfBuzz](https://github.com/harfbuzz/harfbuzz)（macOS） | MIT (Old MIT) | HarfBuzz contributors |
+| [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)（macOS） | MIT | Copyright (c) 2020 Microsoft Corporation |
 
 The full license texts are available at each project's repository linked above.
 各ライセンスの全文は、上のリンク先の各リポジトリで確認できます。

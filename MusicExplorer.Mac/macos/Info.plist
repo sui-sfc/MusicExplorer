@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>MusicExplorer</string>
+    <key>CFBundleDisplayName</key><string>MusicExplorer</string>
+    <key>CFBundleIdentifier</key><string>com.github.sui-sfc.MusicExplorer</string>
+    <key>CFBundleExecutable</key><string>MusicExplorer</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>CFBundleDevelopmentRegion</key><string>ja</string>
+    <key>CFBundleLocalizations</key><array><string>ja</string></array>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 sui-sfc</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>プレイヤーや SD カードの曲を読み取り、転送するために使います。</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>ネットワークドライブにある音楽フォルダを整理するために使います。</string>
+    <key>NSDesktopFolderUsageDescription</key><string>指定した音楽フォルダを整理するために使います。</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>指定した音楽フォルダを整理するために使います。</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>指定した音楽フォルダを整理するために使います。</string>
+</dict>
+</plist>

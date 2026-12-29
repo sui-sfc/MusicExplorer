@@ -252,7 +252,7 @@ public sealed class FileSystemDeviceStorage : IDeviceStorage
         long total = 0, free = 0;
         try
         {
-            var drive = new DriveInfo(Path.GetPathRoot(full) ?? full);
+            var drive = new DriveInfo(PathUtil.VolumeRoot(full));
             if (drive.IsReady)
             {
                 total = drive.TotalSize;
@@ -299,20 +299,21 @@ public sealed class RemovableDriveProvider : IDeviceProvider
 
             try
             {
-                foreach (var drive in DriveInfo.GetDrives())
+                foreach (var drive in RemovableDrives())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (drive.DriveType != DriveType.Removable || !drive.IsReady) continue;
 
                     var root = PathUtil.NormalizeDirectory(drive.RootDirectory.FullName);
-                    var label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name.TrimEnd('\\') : drive.VolumeLabel.Trim();
+                    // macOS では DriveInfo の Name も VolumeLabel もマウント先のパス（/Volumes/WALKMAN）なので、最後の名前を使う
+                    var shortName = OperatingSystem.IsWindows() ? drive.Name.TrimEnd('\\') : Path.GetFileName(root);
+                    var label = !OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(drive.VolumeLabel) ? shortName : drive.VolumeLabel.Trim();
                     var kind = GuessStorageKind(label);
-                    var badge = MakeShortBadge(kind, label, drive.Name.TrimEnd('\\'));
+                    var badge = MakeShortBadge(kind, label, shortName);
                     var musicSub = DetectMusicSubFolder(root);
 
                     var info = new DeviceStorageInfo(
                         Id: "fs:" + root,
-                        DeviceName: $"{label} ({drive.Name.TrimEnd('\\')})",
+                        DeviceName: label == shortName ? label : $"{label} ({shortName})",
                         StorageName: kind == DeviceStorageKind.MicroSd ? "microSD" : label,
                         DisplayLabel: badge,
                         RootPath: root,
@@ -348,6 +349,10 @@ public sealed class RemovableDriveProvider : IDeviceProvider
 
             return list;
         }, cancellationToken);
+
+    private static IEnumerable<DriveInfo> RemovableDrives() => OperatingSystem.IsMacOS()
+        ? MacVolumes.Removable()
+        : DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady);
 
     internal static DeviceStorageKind GuessStorageKind(string label)
     {

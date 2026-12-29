@@ -1,0 +1,81 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicExplorer.Presentation.ViewModels" xmlns:v="using:MusicExplorer.Mac.Views"
+             xmlns:local="using:MusicExplorer.Mac" xmlns:core="using:Explorer.Common" x:Class="MusicExplorer.Mac.Views.HelpView"
+             x:DataType="vm:MainViewModel">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8" MaxWidth="980" HorizontalAlignment="Left">
+            <TextBlock Classes="sectionHeader" Text="ライブラリを中心とした使い方" Margin="0,0,0,6" FontSize="15"/>
+            <TextBlock TextWrapping="Wrap" LineHeight="22">
+                1. <Bold>ライブラリ</Bold>タブの「フォルダを読み込む」から音楽フォルダを選ぶと、ファイルは一切変更せずにジャケット一覧へ取り込めます。<LineBreak/>
+                2. アルバム一覧の各カード右下アイコンや<Bold>右クリック →「歌詞をダウンロード (LRCLIB)」</Bold>、または右ペインの「歌詞」タブ・下部ボタンから、直接同期歌詞 (.lrc) やテキスト歌詞を取得できます。「歌詞なしのみ」絞り込み＋「表示中の歌詞をDL」でまとめて取得も可能です。<LineBreak/>
+                3. <Bold>⌘ / Shift クリック</Bold>やカード左下のチェックボックス、<Bold>⌘A</Bold> で複数のアルバムをまとめて選択し、プレイヤーへの一括転送・歌詞まとめダウンロード・タグ一括編集が行えます。<LineBreak/>
+                4. アルバムをダブルクリック（または Enter）すると 1 曲目を既定アプリで再生します。右ペインでは収録曲一覧（LRC / 歌詞・DAP 転送バッジ付き）から単曲／チェック曲／アルバム全体に対して再生・歌詞DL・タグ編集・DAP 転送が行えます。<LineBreak/>
+                5. フォルダ構成を綺麗に並べ直したいときは<Bold>「整理・取り込み」</Bold>タブで DRY_RUN 確認 → COPY / MOVE を実行できます（重複チェック・Undo 対応）。
+            </TextBlock>
+            <TextBlock Classes="sectionHeader" Text="主要機能"/>
+            <TextBlock TextWrapping="Wrap" LineHeight="22">
+                ・<Bold>プレイヤー同期（内蔵 + microSD）</Bold>：USB ドライブとして見えるプレイヤー（Walkman / Astell&amp;Kern / FiiO 等）や SD カードを自動検出し、未転送・重複・プレイヤーのみ曲を一目で比較・転送・変換 (.m3u8) できます。<LineBreak/>
+                ・<Bold>タグ整備・歌詞</Bold>：MusicBrainz / VocaDB / テキスト貼付による作曲・編曲・作詞取得、表記揺れ・CV 表記統一、AlbumArtist 分裂解消、LRCLIB 歌詞自動ダウンロードに対応（すべて Undo 可能）。<LineBreak/>
+                ・<Bold>健康診断・音質</Bold>：音質違い重複の足切り整理、トラック欠番・低解像度/プログレッシブジャケ・CUE 参照切れチェック、作品シリーズ (Grouping) 整理、文字化け修復、EBU R128 ReplayGain 解析に対応。<LineBreak/>
+                ・<Bold>ハイレゾ・DSD・付属ファイル</Bold>：FLAC / DSF / DFF / WAV / ALAC / AIFF / WavPack / APE / MP3 / AAC / Ogg / Opus / WMA と、cover.jpg / .lrc / .cue / .log / .pdf を完全サポート。
+            </TextBlock>
+            <TextBlock Classes="sectionHeader" Text="テンプレートで使える変数（クリックするとフォルダ構成の末尾に追加）"/>
+            <ItemsControl ItemsSource="{Binding Variables}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="0,1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="560"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Content="{Binding Token}" Classes="link" FontFamily="Menlo, Hiragino Sans"
+                                    Command="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).InsertVariableCommand}"
+                                    CommandParameter="{Binding}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                            <TextBlock Grid.Column="2" Text="{Binding Example, StringFormat='例: {0}'}"
+                                       Foreground="{DynamicResource MutedBrush}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="sectionHeader" Text="安全のための仕組み"/>
+            <TextBlock TextWrapping="Wrap" LineHeight="22">
+                ・既存のファイルを上書きすることはありません。同じ名前で中身が違う場合は _001 のように連番を付けます。<LineBreak/>
+                ・コピーしたファイルは SHA-256 で検証し、すべての整理操作・タグ書き換えは履歴から元に戻せます（Undo 対応）。<LineBreak/>
+                ・重複ファイルのゴミ箱移動では、ネットワークドライブ等での無警告永久削除を防ぐ安全チェックを行います。
+            </TextBlock>
+            <TextBlock Classes="sectionHeader" Text="アーティスト・ジャンル・レーベル名の置き換え"/>
+            <TextBlock TextWrapping="Wrap">
+                表記ゆれを統一したい場合は、「整理・取り込み」→「詳細オプション」→「アーティスト・ジャンル・レーベル名の置き換え設定を開く」から mappings.json を編集してください。
+            </TextBlock>
+            <TextBox IsReadOnly="True" FontFamily="Menlo, Hiragino Sans" Margin="0,6,0,0" Padding="8" Background="{DynamicResource PanelBrush}"
+                     TextWrapping="Wrap"
+                     Text="{}{&#x0a;  &quot;Artist&quot;: { &quot;Miles Davis Sextet&quot;: &quot;Miles Davis&quot; },&#x0a;  &quot;Genre&quot;:  { &quot;JPOP&quot;: &quot;J-Pop&quot;, &quot;J-POP&quot;: &quot;J-Pop&quot; },&#x0a;  &quot;Label&quot;:  { &quot;Blue Note Records&quot;: &quot;Blue Note&quot; }&#x0a;}"/>
+            <TextBlock Classes="sectionHeader" Text="キーボードショートカット（表示中のタブに合わせて動作）"/>
+            <TextBlock TextWrapping="Wrap" LineHeight="22">
+                ・<Bold>F5</Bold>：ライブラリ / タグ整備 / 健康診断の再読込、整理タブでは整理を実行、プレイヤータブではスキャン実行<LineBreak/>
+                ・<Bold>Esc</Bold>：実行中の処理を停止、待機中はライブラリの選択を解除<LineBreak/>
+                ・<Bold>⌘A</Bold>：ライブラリで表示中のアルバム・曲をすべて選択<LineBreak/>
+                ・<Bold>⌘S</Bold>：ライブラリでは編集中タグを保存、整理タブではログを保存<LineBreak/>
+                ・<Bold>⌘E</Bold>：ライブラリまたはファイル一覧を CSV で保存<LineBreak/>
+                ・<Bold>矢印キー / Shift+矢印キー / Enter</Bold>：ライブラリ内での選択移動・範囲選択・再生
+            </TextBlock>
+            <TextBlock Classes="sectionHeader" Text="設定・データの保存場所"/>
+            <Button Content="{Binding DataDirectory}" Classes="link" HorizontalAlignment="Left" Command="{Binding OpenDataFolderCommand}"/>
+            <TextBlock Classes="sectionHeader" Text="ライセンス"/>
+            <TextBlock TextWrapping="Wrap">
+                <Run Text="{Binding AppVersion, Mode=OneWay}"/><Run Text="  —  MIT License  /  Copyright (c) 2026 sui-sfc"/>
+            </TextBlock>
+            <TextBlock TextWrapping="Wrap" Classes="hint" Margin="0,4,0,4" FontSize="12">
+                改変・再配布・商用利用は自由にできます。その際は、著作権表示とライセンス文を残してください。
+            </TextBlock>
+            <WrapPanel>
+                <Button Content="ライセンス文を開く" Classes="link" Margin="0,0,18,0" Command="{Binding OpenLicenseCommand}"
+                        CommandParameter="LICENSE"/>
+                <Button Content="使用しているソフトウェアの一覧を開く" Classes="link" Command="{Binding OpenLicenseCommand}"
+                        CommandParameter="THIRD_PARTY_NOTICES.md"/>
+            </WrapPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

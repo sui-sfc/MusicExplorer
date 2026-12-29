@@ -126,6 +126,25 @@ public sealed class OperationJournal : IDisposable
         }
     }
 
+    /// <summary>取り消しが済んだ操作を記録から外す（残りだけをもう一度取り消せるようにする）</summary>
+    public void Remove(IEnumerable<long> ids)
+    {
+        lock (_lock)
+        {
+            using var tx = _connection.BeginTransaction();
+            using var cmd = _connection.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "DELETE FROM Operations WHERE Id = @I";
+            var id = cmd.Parameters.Add("@I", SqliteType.Integer);
+            foreach (var i in ids)
+            {
+                id.Value = i;
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+    }
+
     public void Dispose()
     {
         _insertCmd.Dispose();

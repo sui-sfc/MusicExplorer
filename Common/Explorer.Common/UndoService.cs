@@ -25,6 +25,7 @@ public sealed class UndoService
         {
             var log = new List<LogEntry>();
             int restored = 0, skipped = 0, failed = 0;
+            var failedIds = new HashSet<long>();
             var ops = _journal.GetOperations(runId);
             if (ops.Count == 0)
             {
@@ -98,14 +99,21 @@ public sealed class UndoService
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     failed++;
+                    failedIds.Add(op.Id);
                     log.Add(LogEntry.Error($"取り消し失敗: {op.Destination} - {ex.Message}"));
                 }
             }
 
-            if (restored > 0 || failed == 0)
+            if (failed == 0)
+            {
                 _history.MarkUndone(runId, DateTime.Now);
+            }
             else
-                log.Add(LogEntry.Warn("すべての取り消しが失敗したため、ロック解除後に再度「元に戻す」を実行できます。"));
+            {
+                // 済んだ操作を外し、失敗した分だけをもう一度取り消せるようにする
+                _journal.Remove(ops.Select(o => o.Id).Where(id => !failedIds.Contains(id)));
+                log.Add(LogEntry.Warn($"失敗した {failed} 件は、ファイルを使っているアプリを閉じてから、もう一度「元に戻す」で取り消せます。"));
+            }
 
             log.Add(LogEntry.Info($"取り消し完了: 復元 {restored} / スキップ {skipped} / 失敗 {failed}"));
             return new UndoResult(restored, skipped, failed, log);

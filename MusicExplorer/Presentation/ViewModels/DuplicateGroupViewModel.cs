@@ -1,9 +1,7 @@
 using System.Collections.ObjectModel;
-using System.Windows.Media;
 using MusicExplorer.Application;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Enums;
-using MusicExplorer.Presentation.Converters;
 using MusicExplorer.Presentation.Services;
 
 namespace MusicExplorer.Presentation.ViewModels;
@@ -34,7 +32,7 @@ public sealed class DuplicateFileViewModel : ViewModelBase
     {
         get
         {
-            var parts = new List<string> { $"{Asset.FormatLabel} {Asset.SpecDisplay}", FileSizeConverter.Format(Asset.FileSize) };
+            var parts = new List<string> { $"{Asset.FormatLabel} {Asset.SpecDisplay}", ByteSize.Format(Asset.FileSize) };
             if (Asset.HasExternalLyrics) parts.Add("歌詞あり");
             if (Asset.HasExternalArtwork) parts.Add("ジャケあり");
             if (Asset.HasCueSheet) parts.Add("CUE");
@@ -117,7 +115,7 @@ public sealed class DuplicateGroupViewModel : ViewModelBase
             long size = Files.Count > 0 ? Files[0].Asset.FileSize : 0;
             long wasted = size * Math.Max(0, active - 1);
             var title = Files.FirstOrDefault()?.Asset.Metadata?.Title ?? Files.FirstOrDefault()?.FileName ?? "";
-            return $"{title}  —  {active} ファイル（各 {FileSizeConverter.Format(size)} / 無駄 {FileSizeConverter.Format(wasted)}）";
+            return $"{title}  —  {active} ファイル（各 {ByteSize.Format(size)} / 無駄 {ByteSize.Format(wasted)}）";
         }
     }
 

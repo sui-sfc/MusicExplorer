@@ -2,7 +2,7 @@
 
 [日本語](README.md) | **English**
 
-A Windows desktop application that **safely organizes messy music collections into clean, deterministic folder hierarchies** using audio tags and technical specs (DSD / Hi-Res / Lossless / Lossy). Built on the same safety-first philosophy as [PhotoExplorer](https://github.com/sui-sfc/PhotoExplorer) (DRY_RUN first, never overwrite, SHA-256 verification, full SQLite operation journal & Undo, fast library browsing), with first-class support for **audiophile workflows** such as placing album cover art in the album folder, tracking/renaming/exporting lyrics files, and preserving CUE sheets, ripping logs, and booklets.
+A Windows / macOS desktop application that **safely organizes messy music collections into clean, deterministic folder hierarchies** using audio tags and technical specs (DSD / Hi-Res / Lossless / Lossy). Built on the same safety-first philosophy as [PhotoExplorer](https://github.com/sui-sfc/PhotoExplorer) (DRY_RUN first, never overwrite, SHA-256 verification, full SQLite operation journal & Undo, fast library browsing), with first-class support for **audiophile workflows** such as placing album cover art in the album folder, tracking/renaming/exporting lyrics files, and preserving CUE sheets, ripping logs, and booklets.
 
 ---
 
@@ -37,6 +37,12 @@ dotnet build MusicExplorer.sln -c Release
 dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release
 dotnet publish MusicExplorer/MusicExplorer.csproj -c Release -o publish
 ```
+
+### macOS
+
+Runs on macOS 15 or later (Apple silicon and Intel). Download `MusicExplorer-macos-arm64.zip` (Apple silicon) or `MusicExplorer-macos-x64.zip` (Intel) from [Releases](https://github.com/sui-sfc/MusicExplorer/releases/latest). The app is not notarized, so on first launch press "Done", then choose System Settings → Privacy & Security → "Open Anyway". MTP players are not supported on macOS; use USB mass storage mode or the SD card.
+
+To build it yourself on a Mac, run `MusicExplorer.Mac/macos/build-app.sh`.
 
 ---
 

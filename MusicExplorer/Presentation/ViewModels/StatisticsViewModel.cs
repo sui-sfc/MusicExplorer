@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using MusicExplorer.Application;
 using MusicExplorer.Domain;
 using MusicExplorer.Infrastructure;
-using MusicExplorer.Presentation.Converters;
 
 namespace MusicExplorer.Presentation.ViewModels;
 
@@ -84,7 +83,7 @@ public sealed class StatisticsViewModel : ViewModelBase
     {
         HasData       = stats.TotalFiles > 0;
         TotalFiles    = stats.TotalFiles;
-        TotalSize     = FileSizeConverter.Format(stats.TotalBytes);
+        TotalSize     = ByteSize.Format(stats.TotalBytes);
         HiResDsdCount = stats.DsdCount + stats.HiResCount;
         LosslessCount = stats.LosslessCount;
         LossyCount    = stats.LossyCount;
@@ -92,16 +91,16 @@ public sealed class StatisticsViewModel : ViewModelBase
         TotalDuration = AudioFormats.FormatTotalDuration(stats.TotalDurationSeconds);
 
         int total = stats.TotalFiles;
-        ArtistChart    = BarItem.Build(stats.ArtistBreakdown,    "#2563EB", total, unit: "曲");
-        GenreChart     = BarItem.Build(stats.GenreBreakdown,     "#0891B2", total, unit: "曲");
-        FormatChart    = BarItem.Build(stats.FormatBreakdown,    "#16A34A", total, unit: "曲");
-        QualityChart   = BarItem.Build(stats.QualityBreakdown,   "#7C3AED", total, unit: "曲");
-        SpecChart      = BarItem.Build(stats.SpecBreakdown,      "#D97706", total, unit: "曲");
-        DecadeChart    = BarItem.Build(stats.DecadeBreakdown,    "#0F766E", total, unit: "曲");
-        LabelChart     = BarItem.Build(stats.LabelBreakdown,     "#4F46E5", total, unit: "曲");
-        ComposerChart  = BarItem.Build(stats.ComposerBreakdown,  "#DB2777", total, unit: "曲");
-        ArrangerChart  = BarItem.Build(stats.ArrangerBreakdown,  "#0D9488", total, unit: "曲");
-        CompanionChart = BarItem.Build(stats.CompanionBreakdown, "#EA580C", total, unit: "曲");
+        ArtistChart    = BarItem.Build(stats.ArtistBreakdown, total, unit: "曲");
+        GenreChart     = BarItem.Build(stats.GenreBreakdown, total, unit: "曲");
+        FormatChart    = BarItem.Build(stats.FormatBreakdown, total, unit: "曲");
+        QualityChart   = BarItem.Build(stats.QualityBreakdown, total, unit: "曲");
+        SpecChart      = BarItem.Build(stats.SpecBreakdown, total, unit: "曲");
+        DecadeChart    = BarItem.Build(stats.DecadeBreakdown, total, unit: "曲");
+        LabelChart     = BarItem.Build(stats.LabelBreakdown, total, unit: "曲");
+        ComposerChart  = BarItem.Build(stats.ComposerBreakdown, total, unit: "曲");
+        ArrangerChart  = BarItem.Build(stats.ArrangerBreakdown, total, unit: "曲");
+        CompanionChart = BarItem.Build(stats.CompanionBreakdown, total, unit: "曲");
 
         OnPropertiesChanged(nameof(HasGenres), nameof(HasLabels), nameof(HasComposers), nameof(HasArrangers), nameof(HasDecades), nameof(HasSpecs));
     }
@@ -112,7 +111,7 @@ public sealed class StatisticsViewModel : ViewModelBase
         foreach (var r in repo.LoadHistory())
             History.Add(new RunHistoryItem(r));
 
-        ArtistTotalsChart = BarItem.Build(repo.LoadArtistTotals(), "#2563EB", unit: "曲");
+        ArtistTotalsChart = BarItem.Build(repo.LoadArtistTotals(), unit: "曲");
         OnPropertyChanged(nameof(HasArtistTotals));
     }
 }

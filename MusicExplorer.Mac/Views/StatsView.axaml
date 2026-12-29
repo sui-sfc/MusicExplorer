@@ -1,0 +1,156 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MusicExplorer.Presentation.ViewModels" xmlns:v="using:MusicExplorer.Mac.Views"
+             xmlns:local="using:MusicExplorer.Mac" xmlns:core="using:Explorer.Common" x:Class="MusicExplorer.Mac.Views.StatsView"
+             x:DataType="vm:MainViewModel">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="StatsPanel" Margin="4">
+            <TextBlock Text="まだ統計がありません。ライブラリへフォルダを読み込むか、DRY_RUN / COPY / MOVE を実行すると統計が作成されます。" Classes="hint" Margin="4,4,0,8"
+                       IsVisible="{Binding Statistics.HasData, Converter={StaticResource Truthy}, ConverterParameter=Invert}"/>
+            <UniformGrid Rows="1" Columns="6">
+                <Border Classes="tile" Background="#2563EB">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Statistics.TotalFiles, StringFormat='{}{0:N0}'}" Classes="tileValue"/>
+                        <TextBlock Text="{Binding Statistics.TotalSize, StringFormat='曲（{0}）'}" Classes="tileLabel"/>
+                    </StackPanel>
+                </Border>
+                <Border Classes="tile" Background="#7C3AED">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Statistics.HiResDsdCount, StringFormat='{}{0:N0}'}" Classes="tileValue"/>
+                        <TextBlock Text="DSD・ハイレゾ" Classes="tileLabel"/>
+                    </StackPanel>
+                </Border>
+                <Border Classes="tile" Background="#0F766E">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Statistics.LosslessCount, StringFormat='{}{0:N0}'}" Classes="tileValue"/>
+                        <TextBlock Text="ロスレス" Classes="tileLabel"/>
+                    </StackPanel>
+                </Border>
+                <Border Classes="tile" Background="#475569">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Statistics.LossyCount, StringFormat='{}{0:N0}'}" Classes="tileValue"/>
+                        <TextBlock Text="ロッシー" Classes="tileLabel"/>
+                    </StackPanel>
+                </Border>
+                <Border Classes="tile" Background="#EA580C">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Statistics.AlbumCount, StringFormat='{}{0:N0}'}" Classes="tileValue"/>
+                        <TextBlock Text="アルバム" Classes="tileLabel"/>
+                    </StackPanel>
+                </Border>
+                <Border Classes="tile" Background="#1E293B">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Statistics.TotalDuration}" Classes="tileValue" FontSize="17"/>
+                        <TextBlock Text="合計再生時間" Classes="tileLabel"/>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <Border Classes="chartCard">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="アーティスト別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.ArtistChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard" IsVisible="{Binding Statistics.HasGenres, Converter={StaticResource Truthy}}">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="ジャンル別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.GenreChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard" IsVisible="{Binding Statistics.HasLabels, Converter={StaticResource Truthy}}">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="レーベル別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.LabelChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard" IsVisible="{Binding Statistics.HasDecades, Converter={StaticResource Truthy}}">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="年代別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.DecadeChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard" IsVisible="{Binding Statistics.HasComposers, Converter={StaticResource Truthy}}">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="作曲家別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.ComposerChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                    <Border Classes="chartCard">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="音質ティア別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.QualityChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="フォーマット別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.FormatChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard" IsVisible="{Binding Statistics.HasSpecs, Converter={StaticResource Truthy}}">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="サンプリングレート / スペック別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.SpecChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="ジャケット・歌詞・付属ファイルの充実度"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.CompanionChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="chartCard" IsVisible="{Binding Statistics.HasArrangers, Converter={StaticResource Truthy}}">
+                        <StackPanel>
+                            <TextBlock Classes="sectionHeader" Text="編曲家別"/>
+                            <ItemsControl ItemsSource="{Binding Statistics.ArrangerChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+            <Border Classes="chartCard" IsVisible="{Binding Statistics.HasArtistTotals, Converter={StaticResource Truthy}}">
+                <StackPanel>
+                    <TextBlock Classes="sectionHeader" Text="これまでに整理したアーティスト（COPY / MOVE の累計）"/>
+                    <ItemsControl ItemsSource="{Binding Statistics.ArtistTotalsChart}" ItemTemplate="{StaticResource BarTemplate}"/>
+                </StackPanel>
+            </Border>
+            <DockPanel Margin="4,10,4,4">
+                <TextBlock Classes="sectionHeader" Text="実行履歴" Margin="0"/>
+                <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Content="履歴を削除" Classes="small"
+                        Command="{Binding ClearHistoryCommand}"/>
+            </DockPanel>
+            <DataGrid ItemsSource="{Binding Statistics.History}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="300"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource GridLineBrush}"
+                      BorderBrush="{DynamicResource BorderBrush}" Margin="4,0,4,8">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="日時" Binding="{Binding RunAt}" Width="115"/>
+                    <DataGridTextColumn Header="モード" Binding="{Binding Mode}" Width="70"/>
+                    <DataGridTextColumn Header="曲数" Binding="{Binding TotalFiles, StringFormat='{}{0:N0}'}" Width="60"/>
+                    <DataGridTextColumn Header="処理" Binding="{Binding Processed, StringFormat='{}{0:N0}'}" Width="60"/>
+                    <DataGridTextColumn Header="スキップ" Binding="{Binding Skipped, StringFormat='{}{0:N0}'}" Width="80"/>
+                    <DataGridTextColumn Header="重複" Binding="{Binding Duplicates, StringFormat='{}{0:N0}'}" Width="55"/>
+                    <DataGridTextColumn Header="エラー" Binding="{Binding Errors, StringFormat='{}{0:N0}'}" Width="70"/>
+                    <DataGridTextColumn Header="時間" Binding="{Binding Elapsed}" Width="75"/>
+                    <DataGridTextColumn Header="状態" Binding="{Binding State}" Width="180"/>
+                    <DataGridTemplateColumn Header="" Width="90">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="元に戻す" Margin="2" Padding="6,1"
+                                        IsVisible="{Binding CanUndo, Converter={StaticResource Truthy}}"
+                                        Command="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).UndoRunCommand}"
+                                        CommandParameter="{Binding}"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="入力フォルダ" Binding="{Binding Input}" Width="*"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

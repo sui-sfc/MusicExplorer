@@ -14,6 +14,9 @@ on:
         type: boolean
         default: false
 
+env:
+  AVALONIA_TELEMETRY_OPTOUT: 1
+
 permissions:
   contents: write
 
@@ -28,6 +31,9 @@ jobs:
           dotnet-version: 10.0.x
       - name: テスト
         run: dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+      - name: テスト（macOS 版の画面）
+        run: dotnet test MusicExplorer.Mac.Tests/MusicExplorer.Mac.Tests.csproj -c Release
 
       - name: 共通ライブラリ（Common/）が姉妹リポジトリと同じか確認
         # 片方を先にマージしている間はずれるので、失敗にせず警告だけ出す
@@ -54,41 +60,6 @@ jobs:
         with:
           name: MusicExplorer-win-x64
           path: publish/
-
-      - name: リリースを作成（既定のブランチで、未公開のバージョンにリリースノートがあるとき）
-        # 既定のブランチへの push（PR のマージ）で、csproj の Version が未公開かつ docs/releases/vX.Y.Z.md があれば公開する。
-        # 公開済みのバージョンやリリースノートがないときは何もしない。手動実行で release を指定したときは、公開できなければ失敗にする。
-        if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $version = "v" + ([xml](Get-Content MusicExplorer/MusicExplorer.csproj)).Project.PropertyGroup[0].Version
-          $manual = "${{ github.event_name }}" -eq "workflow_dispatch"
-          # 公開済みのリリースは上書きしない
-          gh release view $version *> $null
-          if ($LASTEXITCODE -eq 0) {
-            if ($manual) { throw "$version は公開済みです。csproj の Version を上げてから実行してください。" }
-            Write-Host "$version は公開済みのため、リリースは作りません。"
-            exit 0
-          }
-          $notesFile = "docs/releases/$version.md"
-          if (-not (Test-Path $notesFile)) {
-            if ($manual) { throw "リリースノート $notesFile がありません。変更点を書いてから実行してください。" }
-            Write-Host "リリースノート $notesFile がないため、リリースは作りません。"
-            exit 0
-          }
-          Compress-Archive -Path publish/* -DestinationPath MusicExplorer-win-x64.zip
-          $download = @"
-          ## ダウンロード
-          下の **MusicExplorer-win-x64.zip** をダウンロードして展開し、``MusicExplorer.exe`` をダブルクリックしてください。
-
-          - .NET のインストールや外部ツールの追加は不要です
-          - 「Windows によって PC が保護されました」と表示されたら「詳細情報」→「実行」を押してください
-          "@
-          $body = (Get-Content $notesFile -Raw -Encoding utf8).TrimEnd() + "`n`n" + $download
-          Set-Content -Path release-notes.md -Value $body -Encoding utf8
-          gh release create $version MusicExplorer-win-x64.zip --target $env:GITHUB_SHA --title "MusicExplorer $version" --notes-file release-notes.md --latest
 
       - name: スクリーンショットを作成
         timeout-minutes: 10
@@ -117,3 +88,97 @@ jobs:
             git pull --rebase origin $env:GITHUB_REF_NAME
             git push origin HEAD:$env:GITHUB_REF_NAME
           }
+
+  macos:
+    name: ビルド・テスト (macOS)
+    # macOS の実行枠は少なく、push と PR で 2 重に動かすと順番待ちのまま取り消されやすい。作業ブランチは PR の方だけで動かす
+    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: テスト（共通部分）
+        run: dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release
+      - name: テスト（macOS 版の画面・音声）
+        env:
+          MUSICEXPLORER_SCREENSHOTS: ${{ github.workspace }}/screenshots
+        run: dotnet test MusicExplorer.Mac.Tests/MusicExplorer.Mac.Tests.csproj -c Release --logger "console;verbosity=normal"
+      - name: アプリを作成（Apple シリコン・Intel）
+        run: |
+          MusicExplorer.Mac/macos/build-app.sh arm64
+          MusicExplorer.Mac/macos/build-app.sh x64
+      - name: 配布するアプリを実際に動かして確認（お試し・コピー・元に戻す・全タブの表示）
+        timeout-minutes: 15
+        run: |
+          ditto -x -k artifacts/MusicExplorer-macos-arm64.zip "$RUNNER_TEMP/app"
+          # まれに止まる不具合がないか、PR では繰り返し動かして確かめる。止まったらスレッドの状態を記録して失敗にする
+          for i in $(seq ${{ github.event_name == 'pull_request' && 10 || 1 }}); do
+            echo "== $i 回目"
+            "$RUNNER_TEMP/app/MusicExplorer.app/Contents/MacOS/MusicExplorer" --screenshots "$PWD/screenshots/app" & pid=$!
+            for _ in $(seq 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            if kill -0 $pid 2>/dev/null; then
+              echo "::error::アプリが 90 秒たっても終わりません"
+              sample $pid 3 -file "$RUNNER_TEMP/sample.txt" >/dev/null || true
+              head -n 400 "$RUNNER_TEMP/sample.txt"
+              kill -9 $pid
+              exit 1
+            fi
+            wait $pid
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MusicExplorer-macos
+          path: artifacts/*.zip
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-macos
+          path: screenshots/
+
+  release:
+    name: リリース
+    needs: [test-linux, windows, macos]
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: MusicExplorer-*
+      - name: リリースを作成（既定のブランチで、未公開のバージョンにリリースノートがあるとき）
+        # 既定のブランチへの push（PR のマージ）で、csproj の Version が未公開かつ docs/releases/vX.Y.Z.md があれば公開する。
+        # 公開済みのバージョンやリリースノートがないときは何もしない。手動実行で release を指定したときは、公開できなければ失敗にする。
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "v" + ([xml](Get-Content MusicExplorer/MusicExplorer.csproj)).Project.PropertyGroup[0].Version
+          $manual = "${{ github.event_name }}" -eq "workflow_dispatch"
+          # 公開済みのリリースは上書きしない
+          gh release view $version *> $null
+          if ($LASTEXITCODE -eq 0) {
+            if ($manual) { throw "$version は公開済みです。csproj の Version を上げてから実行してください。" }
+            Write-Host "$version は公開済みのため、リリースは作りません。"
+            exit 0
+          }
+          $notesFile = "docs/releases/$version.md"
+          if (-not (Test-Path $notesFile)) {
+            if ($manual) { throw "リリースノート $notesFile がありません。変更点を書いてから実行してください。" }
+            Write-Host "リリースノート $notesFile がないため、リリースは作りません。"
+            exit 0
+          }
+          Compress-Archive -Path artifacts/MusicExplorer-win-x64/* -DestinationPath MusicExplorer-win-x64.zip
+          $download = @"
+          ## ダウンロード
+          - **Windows**: **MusicExplorer-win-x64.zip** を展開し、``MusicExplorer.exe`` をダブルクリックしてください。「Windows によって PC が保護されました」と表示されたら「詳細情報」→「実行」を押してください
+          - **Mac（Apple シリコン）**: **MusicExplorer-macos-arm64.zip**　**Mac（Intel）**: **MusicExplorer-macos-x64.zip**
+            展開した ``MusicExplorer.app`` を「アプリケーション」フォルダに入れて開いてください（macOS 15 以降）。初回に「開いていません」と表示されたら「完了」を押し、「システム設定」→「プライバシーとセキュリティ」→「このまま開く」を押してください
+
+          .NET のインストールや外部ツールの追加は不要です
+          "@
+          $body = (Get-Content $notesFile -Raw -Encoding utf8).TrimEnd() + "`n`n" + $download
+          Set-Content -Path release-notes.md -Value $body -Encoding utf8
+          gh release create $version MusicExplorer-win-x64.zip (Get-Item artifacts/MusicExplorer-macos/*.zip) --target $env:GITHUB_SHA --title "MusicExplorer $version" --notes-file release-notes.md --latest

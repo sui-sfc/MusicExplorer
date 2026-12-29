@@ -1,10 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using System.Windows.Media;
 using MusicExplorer.Application;
 using MusicExplorer.Domain;
 using MusicExplorer.Domain.Enums;
-using MusicExplorer.Presentation.Converters;
 using MusicExplorer.Presentation.Services;
 using MusicExplorer.Infrastructure;
 
@@ -114,7 +112,7 @@ public sealed class LibraryItemViewModel : ViewModelBase
     public string Stars => Album == null && Track.Rating > 0 ? new string('★', Track.Rating) : string.Empty;
 
     public string Tooltip => Album != null
-        ? $"{Album.Album}\n{Album.AlbumArtist}\n{Album.Tracks.Count:N0} 曲 · 歌詞 {Album.LyricsTrackCount:N0}/{Album.Tracks.Count:N0}（ダブルクリックで再生・Ctrl/Shift クリックで複数選択・右クリックで操作）"
+        ? $"{Album.Album}\n{Album.AlbumArtist}\n{Album.Tracks.Count:N0} 曲 · 歌詞 {Album.LyricsTrackCount:N0}/{Album.Tracks.Count:N0}（ダブルクリックで再生・{(OperatingSystem.IsMacOS() ? "⌘" : "Ctrl")}/Shift クリックで複数選択・右クリックで操作）"
         + (IsTransferredOnDevice ? $"\nプレイヤー: {_devicePresence.DetailText}" : "")
         + $"\n{Album.Folder}"
         : $"{Track.Title}\n{Track.AlbumArtist} / {Track.Album}\n{Track.Format} {Track.Spec}"
@@ -756,7 +754,7 @@ public sealed class LibraryViewModel : ViewModelBase
                 var tracks = GetSelectedItemsTracks();
                 var totalSec = tracks.Sum(t => t.Asset.Metadata?.DurationSeconds ?? 0);
                 var totalBytes = tracks.Sum(t => t.Asset.FileSize);
-                return $"計 {tracks.Count:N0} 曲 · {AudioFormats.FormatTotalDuration(totalSec)} · {FileSizeConverter.Format(totalBytes)}";
+                return $"計 {tracks.Count:N0} 曲 · {AudioFormats.FormatTotalDuration(totalSec)} · {ByteSize.Format(totalBytes)}";
             }
             return _selected?.Caption ?? string.Empty;
         }
@@ -1421,7 +1419,7 @@ public sealed class LibraryViewModel : ViewModelBase
             ? "まだライブラリに楽曲がありません。「フォルダを読み込む」から音楽フォルダを登録するか、「整理・取り込み」タブで整理を実行してください。"
             : _filteredTracks.Count == 0
                 ? $"条件に一致する楽曲がありません（全 {_all.Count:N0} 曲）"
-                : $"{albumNote}{_filteredTracks.Count:N0} / {_all.Count:N0} 曲  （{FileSizeConverter.Format(totalBytes)} / 合計 {AudioFormats.FormatTotalDuration(totalSec)}{playerNote}）";
+                : $"{albumNote}{_filteredTracks.Count:N0} / {_all.Count:N0} 曲  （{ByteSize.Format(totalBytes)} / 合計 {AudioFormats.FormatTotalDuration(totalSec)}{playerNote}）";
 
         var nextItems = prevSelectedKeys.Count > 0
             ? _filtered.Where(x => prevSelectedKeys.Contains(x.Album?.Key ?? x.CurrentPath)).ToList()
@@ -1541,7 +1539,7 @@ public sealed class LibraryViewModel : ViewModelBase
         var formats = Join(tracks.Select(t => $"{t.Format} ({t.Spec})"));
         if (formats.Length > 0) details.Add(new("音質・形式", formats));
         if (totalSec > 0) details.Add(new("合計再生時間", AudioFormats.FormatTotalDuration(totalSec)));
-        details.Add(new("合計サイズ", FileSizeConverter.Format(totalBytes)));
+        details.Add(new("合計サイズ", ByteSize.Format(totalBytes)));
         details.Add(new("歌詞", missingLyrics > 0
             ? $"{lyricsCount:N0} / {tracks.Count:N0} 曲（未取得 {missingLyrics:N0} 曲）"
             : $"{lyricsCount:N0} / {tracks.Count:N0} 曲"));
@@ -1601,7 +1599,7 @@ public sealed class LibraryViewModel : ViewModelBase
             details.Add(new("詳細仕様", string.Join(" / ", techParts)));
         if ((m?.DurationSeconds ?? 0) > 0)
             details.Add(new("再生時間", AudioFormats.FormatDuration(m!.DurationSeconds)));
-        details.Add(new("サイズ", FileSizeConverter.Format(t.Asset.FileSize)));
+        details.Add(new("サイズ", ByteSize.Format(t.Asset.FileSize)));
 
         if (!string.IsNullOrWhiteSpace(m?.ReplayGainAlbumGain) || !string.IsNullOrWhiteSpace(m?.ReplayGainTrackGain))
             details.Add(new("ReplayGain", $"Track: {m?.ReplayGainTrackGain ?? "-"} / Album: {m?.ReplayGainAlbumGain ?? "-"}"));
@@ -1697,7 +1695,7 @@ public sealed class LibraryViewModel : ViewModelBase
     private void ClearCache()
     {
         var bytes = ArtworkLoader.DiskCacheBytes();
-        if (!Dialogs.Confirm($"ジャケット画像のサムネイルキャッシュ（{FileSizeConverter.Format(bytes)}）を削除しますか？\n（楽曲やジャケット本体は消えません）", "キャッシュの削除"))
+        if (!Dialogs.Confirm($"ジャケット画像のサムネイルキャッシュ（{ByteSize.Format(bytes)}）を削除しますか？\n（楽曲やジャケット本体は消えません）", "キャッシュの削除"))
             return;
         ArtworkLoader.ClearDiskCache();
         Status = "サムネイルキャッシュを削除しました";
@@ -1894,7 +1892,7 @@ public sealed class LibraryViewModel : ViewModelBase
     {
         try
         {
-            System.Windows.Clipboard.SetText(path);
+            Clipboard.SetText(path);
             Status = "パスをクリップボードへコピーしました";
         }
         catch (Exception ex)
@@ -2171,7 +2169,7 @@ public sealed class LibraryViewModel : ViewModelBase
         details.Add(new("曲数", $"{album.Tracks.Count:N0} 曲"));
         details.Add(new("音質・形式", Join(album.Tracks.Select(t => $"{t.Format} ({t.Spec})"))));
         if (album.TotalSeconds > 0) details.Add(new("再生時間", AudioFormats.FormatTotalDuration(album.TotalSeconds)));
-        details.Add(new("サイズ", FileSizeConverter.Format(album.TotalBytes)));
+        details.Add(new("サイズ", ByteSize.Format(album.TotalBytes)));
         var label = Join(album.Tracks.Select(t => t.Asset.Metadata?.Label));
         if (label.Length > 0) details.Add(new("レーベル", label));
         var catalog = Join(album.Tracks.Select(t => t.Asset.Metadata?.CatalogNumber));

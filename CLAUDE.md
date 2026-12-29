@@ -13,8 +13,11 @@
 - `*.Core/Infrastructure` … スキャン・ハッシュ・重複検出・パス解決・ファイル操作・SQLite・操作ジャーナル など
 - `*.Core/Application` … 整理ユースケース・ライブラリ・統計・Undo・CSV 出力・設定検証
 - `*/Presentation` … WPF（WPF UI）の ViewModel / View / Converter / Service
+- `*.Mac` … macOS 版（Avalonia）。ViewModel は WPF 側のファイルをリンクして使い、画面（`Views/*.axaml`）と OS に依存する Service だけを持つ。
+  ViewModel では `System.Windows.*` を直接使わず、`GlobalUsings.cs` の別名と `PlatformText` で OS の違いを吸収する。画面を変えるときは `MainWindow.xaml` と `Views/*.axaml` の両方を直す
+- `MusicExplorer.Mac.Tests` … macOS 版の画面を組み立てて全タブを通すテスト（Linux でも実行可能）
 - `*.Tests` … xUnit テスト（Linux でも実行可能）
-- `Common/` … 両アプリの共通ライブラリ（`Explorer.Common` と、WPF 用の `Explorer.Common.Wpf`）。**両リポジトリで中身を完全に同一にする**。
+- `Common/` … 両アプリの共通ライブラリ（`Explorer.Common` と、WPF 用の `Explorer.Common.Wpf`、macOS 用の `Explorer.Common.Mac`）。**両リポジトリで中身を完全に同一にする**。
   片方で変えたら `Common/` をフォルダごと相手側へコピーし、両方でテストを通す。片方のアプリだけに要る処理は入れない
 
 ### ファイルの対応表
@@ -50,7 +53,7 @@
    - `docs/releases/vX.Y.Z.md` に、前回のリリースからの変更点を利用者向けに書く（「新機能」「改善」「不具合の修正」）。
 2. CI が通ったらマージする。
 3. マージ（既定のブランチへの push）で CI が動き、「リリースを作成」が自動で公開する。
-   - csproj の Version がまだ公開されておらず、`docs/releases/vX.Y.Z.md` があるときだけ公開する。リリースノートとダウンロード手順を本文にして、`MusicExplorer-win-x64.zip` を Releases に載せる。
+   - csproj の Version がまだ公開されておらず、`docs/releases/vX.Y.Z.md` があるときだけ公開する。リリースノートとダウンロード手順を本文にして、`MusicExplorer-win-x64.zip` と `MusicExplorer-macos-arm64.zip` / `-x64.zip` を Releases に載せる（Linux・Windows・macOS のジョブがすべて通ったときだけ）。
    - 公開済みのバージョンやリリースノートがないときは何もしない（上書きしない）。
    - 既定のブランチ以外（作業ブランチ・PR）では公開しない。
    - 手動実行（workflow_dispatch で release を指定）でも公開できる。ただし Claude のセッションの GitHub 権限では手動実行できない（403）ので、マージで公開する。

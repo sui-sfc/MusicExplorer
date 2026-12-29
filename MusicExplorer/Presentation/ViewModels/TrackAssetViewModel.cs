@@ -1,7 +1,6 @@
 using MusicExplorer.Domain;
 using MusicExplorer.Domain.Entities;
 using MusicExplorer.Domain.Enums;
-using MusicExplorer.Presentation.Converters;
 
 namespace MusicExplorer.Presentation.ViewModels;
 
@@ -27,7 +26,7 @@ public sealed class TrackAssetViewModel : ViewModelBase
     public string QualitySpec => $"{Asset.FormatLabel} {Asset.SpecDisplay}";
     public AudioQualityTier QualityTier => Asset.QualityTier;
     public long FileSize => Asset.FileSize;
-    public string FileSizeText => FileSizeConverter.Format(Asset.FileSize);
+    public string FileSizeText => ByteSize.Format(Asset.FileSize);
     public string DurationText => AudioFormats.FormatDuration(Asset.Metadata?.DurationSeconds ?? 0);
     public string OutputPath => Asset.OutputPath ?? string.Empty;
     public string SourcePath => Asset.SourcePath;

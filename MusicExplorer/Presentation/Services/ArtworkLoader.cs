@@ -1,8 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using MusicExplorer.Infrastructure;
 
 namespace MusicExplorer.Presentation.Services;
@@ -11,7 +9,7 @@ namespace MusicExplorer.Presentation.Services;
 /// アルバムジャケット画像をバックグラウンドで読み込む。
 /// 1. 同じフォルダの外部ジャケット（cover.jpg / folder.jpg 等）を優先
 /// 2. なければ楽曲ファイルの埋め込みジャケット（APIC / METADATA_BLOCK_PICTURE / covr）を抽出
-/// 3. 生成したサムネイルは %LocalAppData%\MusicExplorer\thumbs にディスクキャッシュし高速化
+/// 3. 生成したサムネイルは 設定フォルダの thumbs にディスクキャッシュし高速化
 /// </summary>
 public static class ArtworkLoader
 {
@@ -112,7 +110,7 @@ public static class ArtworkLoader
                 if (fromCache != null) return fromCache;
             }
 
-            BitmapSource? image = null;
+            ImageSource? image = null;
             if (isExternalImage)
             {
                 image = DecodeFile(targetPath, decodeWidth);
@@ -123,7 +121,7 @@ public static class ArtworkLoader
                 if (art?.Data is { Length: > 0 })
                 {
                     using var ms = new MemoryStream(art.Data, writable: false);
-                    image = DecodeStream(ms, decodeWidth);
+                    image = ImageCodec.Decode(ms, decodeWidth);
                 }
             }
 
@@ -136,12 +134,12 @@ public static class ArtworkLoader
         }
     }
 
-    private static BitmapSource? DecodeFile(string path, int decodeWidth)
+    private static ImageSource? DecodeFile(string path, int decodeWidth)
     {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            return DecodeStream(stream, decodeWidth);
+            return ImageCodec.Decode(stream, decodeWidth);
         }
         catch
         {
@@ -149,36 +147,14 @@ public static class ArtworkLoader
         }
     }
 
-    private static BitmapSource? DecodeStream(Stream stream, int decodeWidth)
-    {
-        try
-        {
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
-            bmp.StreamSource = stream;
-            bmp.EndInit();
-            bmp.Freeze();
-            return bmp;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static void TrySave(BitmapSource image, string cacheFile)
+    private static void TrySave(ImageSource image, string cacheFile)
     {
         string? tmp = null;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(cacheFile)!);
             tmp = $"{cacheFile}.{Guid.NewGuid():N}.tmp";
-            var enc = new JpegBitmapEncoder { QualityLevel = 88 };
-            enc.Frames.Add(BitmapFrame.Create(image));
-            using (var fs = File.Create(tmp)) enc.Save(fs);
+            using (var fs = File.Create(tmp)) ImageCodec.SaveJpeg(image, fs, 88);
             File.Move(tmp, cacheFile, overwrite: true);
         }
         catch

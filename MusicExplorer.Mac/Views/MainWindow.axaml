@@ -1,0 +1,189 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MusicExplorer.Presentation.ViewModels" xmlns:v="using:MusicExplorer.Mac.Views" xmlns:local="using:MusicExplorer.Mac"
+        x:Class="MusicExplorer.Mac.Views.MainWindow" x:DataType="vm:MainViewModel"
+        Title="MusicExplorer — 音楽ライブラリ管理・整理ツール" Width="1260" Height="920" MinWidth="980" MinHeight="680"
+        FontFamily=".AppleSystemUIFont, Hiragino Sans, IPAGothic" FontSize="12.5"
+        Background="{DynamicResource WindowBackgroundBrush}">
+    <DockPanel Margin="12,0,12,10">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,4">
+            <TextBlock Text="{Binding AppVersion}" Classes="hint" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <local:IconButton Content="設定" Icon="{StaticResource Icon.Settings24}" Command="{Binding OpenSettingsTabCommand}"
+                              Padding="8,3" Margin="0,0,6,0" FontSize="11.5" ToolTip.Tip="確認・警告ダイアログや表示の設定を開きます"/>
+            <local:IconButton Content="{Binding ThemeButtonText}" Icon="{StaticResource Icon.WeatherMoon24}"
+                              Command="{Binding ToggleThemeCommand}" Padding="8,3" FontSize="11.5" ToolTip.Tip="ライト表示とダーク表示を切り替えます"/>
+        </StackPanel>
+        <!-- ======================= オーディオプレイヤー検出バナー ======================= -->
+        <Border DockPanel.Dock="Top" Background="#2610B981" BorderBrush="#10B981" BorderThickness="1" CornerRadius="8" Padding="12,6"
+                Margin="0,0,0,6" IsVisible="{Binding PlayerBannerText, Converter={StaticResource Truthy}}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <local:IconButton Content="転送状況をスキャン" Classes="accent" Icon="{StaticResource Icon.ArrowSync24}" Padding="10,4"
+                                      Margin="0,0,6,0" Command="{Binding OpenPlayerAndScanCommand}"/>
+                    <Button Content="閉じる" Classes="small" Command="{Binding DismissPlayerBannerCommand}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource Icon.Headphones24}" Width="16" Height="16" Foreground="#10B981" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding PlayerBannerText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <!-- ======================= 全タブ共通アクティビティバー（実行中のみ表示） ======================= -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource InfoBannerBgBrush}" BorderBrush="{DynamicResource InfoBannerBorderBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,6"
+                IsVisible="{Binding ShowActivityBar, Converter={StaticResource Truthy}}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <TextBlock Text="{Binding ActivityPercentText}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <local:IconButton Content="停止 (Esc)" Icon="{StaticResource Icon.Stop24}" Padding="8,3"
+                                      Command="{Binding StopAnyCommand}"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ActivityMessage}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <ProgressBar Height="6" Margin="0,4,0,0" Foreground="{DynamicResource AccentBrush}"
+                                 IsIndeterminate="{Binding ActivityIsIndeterminate, Mode=OneWay}"
+                                 Maximum="{Binding ActivityProgressTotal, Mode=OneWay}" Value="{Binding ActivityProgressValue, Mode=OneWay}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <!-- ======================= プレイヤー転送キューバー（転送中・待機あり時のみ表示） ======================= -->
+        <Border DockPanel.Dock="Top" DataContext="{Binding Player}" Background="#1A0EA5E9" BorderBrush="#0EA5E9" BorderThickness="1"
+                CornerRadius="8" Padding="10,6" Margin="0,0,0,6"
+                IsVisible="{Binding ShowTransferQueueBar, Converter={StaticResource Truthy}}">
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <TextBlock Text="{Binding TransferQueueSummary}" Classes="hint" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Button Content="待機キューをクリア" Classes="small" Margin="0" Command="{Binding ClearTransferQueueCommand}"
+                                IsVisible="{Binding HasQueuedTransfers, Converter={StaticResource Truthy}}"
+                                ToolTip.Tip="待機中の転送予約をすべて取り消します（現在転送中のジョブは継続します）"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource Icon.Headphones24}" Width="16" Height="16" Foreground="#0EA5E9" Margin="0,0,6,0"/>
+                        <TextBlock Text="転送中:" FontWeight="Bold" Foreground="#0284C7" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock Text="{Binding CurrentTransferJobText}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding TransferQueue}" Margin="0,4,0,0"
+                              IsVisible="{Binding HasQueuedTransfers, Converter={StaticResource Truthy}}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:QueuedTransferJob">
+                            <Border CornerRadius="4" Padding="6,2" Margin="0,2,6,0" Background="{DynamicResource PanelBrush}"
+                                    BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="待機:" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"
+                                               Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding SummaryText}" FontSize="11" VerticalAlignment="Center" MaxWidth="360"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <Button Content="×" Padding="5,0" Margin="6,0,0,0" MinWidth="18" FontSize="10.5"
+                                            VerticalAlignment="Center"
+                                            Command="{Binding $parent[ItemsControl].((vm:PlayerViewModel)DataContext).RemoveQueuedJobCommand}"
+                                            CommandParameter="{Binding}" ToolTip.Tip="この待機ジョブをキューから除外します"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+        <!-- ======================= ステータスバー ======================= -->
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusMessage}" Classes="hint" Margin="4,5,0,0"
+                   IsVisible="{Binding StatusMessage, Converter={StaticResource Truthy}}"/>
+        <!-- ======================= メインタブ（ライブラリが動線の中心） ======================= -->
+        <TabControl x:Name="MainTabs" Padding="8">
+            <!-- 0. ライブラリ（メインホーム） -->
+            <TabItem x:Name="LibraryTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.Grid24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="ライブラリ" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:LibraryView x:Name="Library" DataContext="{Binding Library}"/>
+            </TabItem>
+            <!-- 1. 整理・取り込み（フォルダ整理設定 + 進捗 + ログ / ファイル一覧 / 重複） -->
+            <TabItem x:Name="OrganizeTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.FolderArrowRight24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="整理・取り込み"/>
+                        <Border Background="#EA580C" CornerRadius="8" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center"
+                                IsVisible="{Binding DuplicateGroups.Count, Converter={StaticResource Truthy}}">
+                            <TextBlock Text="{Binding DuplicateGroups.Count}" Foreground="White" FontSize="11" VerticalAlignment="Center"/>
+                        </Border>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:OrganizeView x:Name="Organize"/>
+            </TabItem>
+            <!-- 2. プレイヤー（内蔵＋microSD 複数ストレージ比較・取り込み・転送） -->
+            <TabItem x:Name="PlayerTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.Headphones24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="プレイヤー"/>
+                        <Border Background="#15803D" CornerRadius="8" Padding="6,1" Margin="4,0,0,0" VerticalAlignment="Center"
+                                IsVisible="{Binding Player.Storages.Count, Converter={StaticResource Truthy}}">
+                            <TextBlock Text="{Binding Player.Storages.Count}" Foreground="White" FontSize="11" VerticalAlignment="Center"/>
+                        </Border>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:PlayerView DataContext="{Binding Player}"/>
+            </TabItem>
+            <!-- 3. タグ整備・歌詞 -->
+            <TabItem x:Name="TagManagerTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.Tag24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="タグ整備・歌詞"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:TagManagerView DataContext="{Binding TagManager}"/>
+            </TabItem>
+            <!-- 4. 健康診断・音質 -->
+            <TabItem x:Name="HealthTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.HeartPulse24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="健康診断・音質"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:HealthView DataContext="{Binding Health}"/>
+            </TabItem>
+            <!-- 5. 統計 -->
+            <TabItem x:Name="StatsTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.DataBarVertical24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="統計"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:StatsView/>
+            </TabItem>
+            <!-- 6. 設定（確認・警告ダイアログの個別設定と表示・設定ファイル） -->
+            <TabItem x:Name="SettingsTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.Settings24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="設定"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:SettingsView DataContext="{Binding Settings}"/>
+            </TabItem>
+            <!-- 7. ヘルプ -->
+            <TabItem x:Name="HelpTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <PathIcon Data="{StaticResource Icon.QuestionCircle24}" Width="16" Height="16" Margin="0,0,6,0"/>
+                        <TextBlock Text="ヘルプ"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <v:HelpView/>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>
