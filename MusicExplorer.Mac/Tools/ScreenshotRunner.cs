@@ -87,9 +87,13 @@ internal static class ScreenshotRunner
             await Task.Delay(700);
             Save(window, Path.Combine(outputDir, "OrganizeTab-options.png"));
             var logScroll = organize.FindControl<ListBox>("LogListBox")!.GetVisualDescendants().OfType<ScrollViewer>().First();
-            Check(logScroll.Offset.Y > 0 && logScroll.Offset.Y + logScroll.Viewport.Height >= logScroll.Extent.Height - 40,
+            Check(logScroll.Offset.Y > 0 && logScroll.Offset.Y + logScroll.Viewport.Height >= logScroll.Extent.Height - 16,
                 "自動スクロールでログの最後の行まで進む");
             Check(organize.FindControl<ListBox>("LogListBox")!.Bounds.Height >= 100, "詳細オプションを開いても実行ログが見える");
+            window.Height = window.MinHeight;
+            await Task.Delay(700);
+            Save(window, Path.Combine(outputDir, "OrganizeTab-small.png"));
+            Check(organize.FindControl<ListBox>("LogListBox")!.Bounds.Height >= 100, "いちばん小さいウィンドウでも実行ログが見える");
 
             if (File.Exists(AppPaths.CrashLog)) throw new InvalidOperationException(File.ReadAllText(AppPaths.CrashLog));
         }

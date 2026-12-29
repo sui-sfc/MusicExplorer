@@ -14,18 +14,27 @@ public partial class OrganizeView : UserControl
         InitializeComponent();
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
-        // 別のタブを見ている間は送れないので、ログが表示されたときに最後の行まで送る
-        LogListBox.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+        // 別のタブを見ている間は送れないので、ログが表示されたとき（大きさが変わったときも）に最後の行まで送る
+        LogListBox.SizeChanged += (_, _) =>
         {
             if (DataContext is MainViewModel { AutoScroll: true }) ScrollLogToEnd();
-        }, DispatcherPriority.Background);
-        // 詳細オプションを開いても下の一覧がつぶれないように、画面の高さに合わせてスクロールさせる
-        SizeChanged += (_, e) => OptionsScroll.MaxHeight = Math.Max(140, e.NewSize.Height - 640);
+        };
+        // 詳細オプションを開いたときや小さな画面でも下の一覧がつぶれないように、設定の方をスクロールさせる
+        SizeChanged += (_, e) => SettingsScroll.MaxHeight = Math.Max(160, e.NewSize.Height - 350);
     }
 
+    private bool _scrollPending;
+
+    /// <summary>追加した行が並べ終わってから送る。続けて呼ばれた分は 1 回にまとめる</summary>
     public void ScrollLogToEnd()
     {
-        if (LogListBox.ItemCount > 0) LogListBox.ScrollIntoView(LogListBox.ItemCount - 1);
+        if (_scrollPending) return;
+        _scrollPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _scrollPending = false;
+            if (LogListBox.ItemCount > 0) LogListBox.ScrollIntoView(LogListBox.ItemCount - 1);
+        }, DispatcherPriority.Background);
     }
 
     private void OnAssetsGridDoubleTapped(object? sender, TappedEventArgs e)

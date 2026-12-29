@@ -31,7 +31,8 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Grid IsEnabled="{Binding IsIdle}">
+                <ScrollViewer x:Name="SettingsScroll">
+                <Grid IsEnabled="{Binding IsIdle}" Margin="0,0,10,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -147,7 +148,6 @@
                     <!-- 詳細オプション -->
                     <Expander x:Name="OptionsExpander" Grid.Row="7" Grid.ColumnSpan="3" Header="詳細オプション（ジャケット・歌詞・CUE / LOG・安全設定）"
                               Margin="0,6,0,0">
-                        <ScrollViewer x:Name="OptionsScroll">
                         <StackPanel Margin="4,6,0,0">
                             <TextBlock Text="アルバムジャケット・付属ファイル" FontWeight="SemiBold" Foreground="{DynamicResource HeadingBrush}"
                                        Margin="0,0,0,2"/>
@@ -202,9 +202,9 @@
                                 <Button Content="設定・データの保存フォルダを開く" Classes="link" Command="{Binding OpenDataFolderCommand}"/>
                             </WrapPanel>
                         </StackPanel>
-                        </ScrollViewer>
                     </Expander>
                 </Grid>
+                </ScrollViewer>
                 <!-- 操作ボタン -->
                 <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Top">
                     <local:IconButton Command="{Binding StartCommand}" Classes="accent" Icon="{StaticResource Icon.Play24}"
