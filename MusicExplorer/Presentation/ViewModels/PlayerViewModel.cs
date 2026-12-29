@@ -757,7 +757,7 @@ public sealed class PlayerViewModel : ViewModelBase
             {
                 StatusText = "接続中のオーディオプレイヤーが見つかりませんでした。"
                     + (OperatingSystem.IsMacOS() ? "プレイヤーを USB ドライブ（USB ストレージ / MSC モード）として接続する" : "USB 接続（ファイル転送 / MTP モード）する")
-                    + "か、下のボタンからフォルダを登録してください。";
+                    + "か、「フォルダを追加」のボタンからフォルダを登録してください。";
                 if (_lastSummary != null || HasComparison)
                 {
                     _lastSummary = null;

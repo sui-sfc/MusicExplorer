@@ -277,7 +277,8 @@
                         <Button DockPanel.Dock="Right" Content="ログを保存 (⌘S)" Classes="small" Command="{Binding SaveLogCommand}"/>
                     </DockPanel>
                     <ListBox x:Name="LogListBox" ItemsSource="{Binding LogView}" FontFamily="Menlo, Hiragino Sans"
-                             FontSize="12" BorderBrush="{DynamicResource BorderBrush}" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                             FontSize="11.5" BorderBrush="{DynamicResource BorderBrush}" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             Padding="0,0,0,14">
                         <ListBox.Styles>
                             <Style Selector="ListBoxItem">
                                 <Setter Property="Padding" Value="4,0"/>

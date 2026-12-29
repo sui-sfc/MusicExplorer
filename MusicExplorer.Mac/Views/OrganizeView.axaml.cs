@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MusicExplorer.Presentation.ViewModels;
 
@@ -13,6 +14,11 @@ public partial class OrganizeView : UserControl
         InitializeComponent();
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        // 別のタブを見ている間は送れないので、ログが表示されたときに最後の行まで送る
+        LogListBox.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (DataContext is MainViewModel { AutoScroll: true }) ScrollLogToEnd();
+        }, DispatcherPriority.Background);
         // 詳細オプションを開いても下の一覧がつぶれないように、画面の高さに合わせてスクロールさせる
         SizeChanged += (_, e) => OptionsScroll.MaxHeight = Math.Max(140, e.NewSize.Height - 640);
     }

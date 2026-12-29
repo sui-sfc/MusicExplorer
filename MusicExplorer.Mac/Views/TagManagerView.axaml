@@ -167,7 +167,7 @@
                         <StackPanel>
                             <WrapPanel Margin="0,0,0,4">
                                 <TextBlock Text="対象アルバム:" Classes="fieldLabel" FontWeight="SemiBold"/>
-                                <ComboBox Width="330" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}"
+                                <ComboBox Width="460" ItemsSource="{Binding Albums}" SelectedItem="{Binding SelectedAlbum}"
                                           Margin="0,0,10,2" IsEditable="True" IsTextSearchEnabled="True"
                                           ToolTip.Tip="アルバムを選ぶと下のテーブルに全曲の既存タグが一覧表示されます。ライブラリのアルバムを右クリック →「タグ整備・歌詞で開く」でも開けます"/>
                                 <TextBlock Text="検索アルバム名:" Classes="fieldLabel"/>
@@ -295,7 +295,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="No." Binding="{Binding TrackNo}" IsReadOnly="True" Width="52"
+                            <DataGridTextColumn Header="No." Binding="{Binding TrackNo}" IsReadOnly="True" Width="66"
                                                 Foreground="{DynamicResource MutedBrush}"/>
                             <!-- ここまで左固定 (FrozenColumnCount=4) -->
                             <DataGridTemplateColumn Header="曲名" Width="195" SortMemberPath="TitleCell.DisplayText">

@@ -25,14 +25,14 @@
                     <DataTemplate>
                         <Grid Margin="0,1">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140"/>
-                                <ColumnDefinition Width="410"/>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="560"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Button Content="{Binding Token}" Classes="link" FontFamily="Menlo, Hiragino Sans"
                                     Command="{Binding $parent[v:MainWindow].((vm:MainViewModel)DataContext).InsertVariableCommand}"
                                     CommandParameter="{Binding}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding Description}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,12,0"/>
                             <TextBlock Grid.Column="2" Text="{Binding Example, StringFormat='例: {0}'}"
                                        Foreground="{DynamicResource MutedBrush}"/>
                         </Grid>
