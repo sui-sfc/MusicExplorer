@@ -91,6 +91,8 @@ jobs:
 
   macos:
     name: ビルド・テスト (macOS)
+    # macOS の実行枠は少なく、push と PR で 2 重に動かすと順番待ちのまま取り消されやすい。作業ブランチは PR の方だけで動かす
+    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -111,8 +113,8 @@ jobs:
         timeout-minutes: 15
         run: |
           ditto -x -k artifacts/MusicExplorer-macos-arm64.zip "$RUNNER_TEMP/app"
-          # まれに止まる不具合がないか、繰り返し動かして確かめる。止まったらスレッドの状態を記録して失敗にする
-          for i in 1 2 3 4 5 6 7 8 9 10; do
+          # まれに止まる不具合がないか、PR では繰り返し動かして確かめる。止まったらスレッドの状態を記録して失敗にする
+          for i in $(seq ${{ github.event_name == 'pull_request' && 10 || 1 }}); do
             echo "== $i 回目"
             "$RUNNER_TEMP/app/MusicExplorer.app/Contents/MacOS/MusicExplorer" --screenshots "$PWD/screenshots/app" & pid=$!
             for _ in $(seq 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
