@@ -40,7 +40,7 @@ dotnet publish MusicExplorer/MusicExplorer.csproj -c Release -o publish
 
 ### macOS
 
-Runs on macOS 15 or later (Apple silicon and Intel). Download `MusicExplorer-macos-arm64.zip` (Apple silicon) or `MusicExplorer-macos-x64.zip` (Intel) from [Releases](https://github.com/sui-sfc/MusicExplorer/releases/latest). The app is not notarized, so on first launch press "Done", then choose System Settings → Privacy & Security → "Open Anyway". MTP players are not supported on macOS; use USB mass storage mode or the SD card.
+Runs on macOS 15 or later on Apple silicon. Download `MusicExplorer-macos-arm64.zip` from [Releases](https://github.com/sui-sfc/MusicExplorer/releases/latest). The app is not notarized, so on first launch press "Done", then choose System Settings → Privacy & Security → "Open Anyway". MTP players are not supported on macOS; use USB mass storage mode or the SD card.
 
 To build it yourself on a Mac, run `MusicExplorer.Mac/macos/build-app.sh`.
 

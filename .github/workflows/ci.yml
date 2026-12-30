@@ -89,44 +89,28 @@ jobs:
             git push origin HEAD:$env:GITHUB_REF_NAME
           }
 
-  macos:
-    name: ビルド・テスト (macOS)
-    # macOS の実行枠は少なく、push と PR で 2 重に動かすと順番待ちのまま取り消されやすい。作業ブランチは PR の方だけで動かす
-    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
-    runs-on: macos-15
+  macos-app:
+    name: macOS 版の作成 (Linux)
+    # GitHub の Mac は順番待ちで取り消されやすいので使わない。Linux で作り、Mac での確認は実機で macos/check-app.sh を使う
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - name: テスト（共通部分）
-        run: dotnet test MusicExplorer.Tests/MusicExplorer.Tests.csproj -c Release
-      - name: テスト（macOS 版の画面・音声）
-        env:
-          MUSICEXPLORER_SCREENSHOTS: ${{ github.workspace }}/screenshots
-        run: dotnet test MusicExplorer.Mac.Tests/MusicExplorer.Mac.Tests.csproj -c Release --logger "console;verbosity=normal"
-      - name: アプリを作成（Apple シリコン・Intel）
+      - name: 署名ツール（rcodesign）を入手
         run: |
-          MusicExplorer.Mac/macos/build-app.sh arm64
-          MusicExplorer.Mac/macos/build-app.sh x64
-      - name: 配布するアプリを実際に動かして確認（お試し・コピー・元に戻す・全タブの表示）
-        timeout-minutes: 15
+          name=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -sSfL -o rcodesign.tgz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$name.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tgz" | sha256sum -c
+          tar xzf rcodesign.tgz -C "$RUNNER_TEMP"
+          echo "RCODESIGN=$RUNNER_TEMP/$name/rcodesign" >> "$GITHUB_ENV"
+      - name: アプリを作成
+        run: MusicExplorer.Mac/macos/build-app.sh
+      - name: 同じ設定で作った Linux 用を実際に動かして確認（お試し・コピー・元に戻す・全タブの表示）
         run: |
-          ditto -x -k artifacts/MusicExplorer-macos-arm64.zip "$RUNNER_TEMP/app"
-          # まれに止まる不具合がないか、PR では繰り返し動かして確かめる。止まったらスレッドの状態を記録して失敗にする
-          for i in $(seq ${{ github.event_name == 'pull_request' && 10 || 1 }}); do
-            echo "== $i 回目"
-            "$RUNNER_TEMP/app/MusicExplorer.app/Contents/MacOS/MusicExplorer" --screenshots "$PWD/screenshots/app" & pid=$!
-            for _ in $(seq 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
-            if kill -0 $pid 2>/dev/null; then
-              echo "::error::アプリが 90 秒たっても終わりません"
-              sample $pid 3 -file "$RUNNER_TEMP/sample.txt" >/dev/null || true
-              head -n 400 "$RUNNER_TEMP/sample.txt"
-              kill -9 $pid
-              exit 1
-            fi
-            wait $pid
-          done
+          dotnet publish MusicExplorer.Mac -c Release -r linux-x64 -o "$RUNNER_TEMP/linux"
+          xvfb-run -a -s "-screen 0 1600x1100x24" MusicExplorer.Mac/macos/check-app.sh "$RUNNER_TEMP/linux/MusicExplorer" 2
       - uses: actions/upload-artifact@v7
         with:
           name: MusicExplorer-macos
@@ -135,11 +119,11 @@ jobs:
         if: always()
         with:
           name: screenshots-macos
-          path: screenshots/
+          path: artifacts/screenshots/
 
   release:
     name: リリース
-    needs: [test-linux, windows, macos]
+    needs: [test-linux, windows, macos-app]
     if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
     runs-on: ubuntu-latest
     steps:
@@ -174,8 +158,7 @@ jobs:
           $download = @"
           ## ダウンロード
           - **Windows**: **MusicExplorer-win-x64.zip** を展開し、``MusicExplorer.exe`` をダブルクリックしてください。「Windows によって PC が保護されました」と表示されたら「詳細情報」→「実行」を押してください
-          - **Mac（Apple シリコン）**: **MusicExplorer-macos-arm64.zip**　**Mac（Intel）**: **MusicExplorer-macos-x64.zip**
-            展開した ``MusicExplorer.app`` を「アプリケーション」フォルダに入れて開いてください（macOS 15 以降）。初回に「開いていません」と表示されたら「完了」を押し、「システム設定」→「プライバシーとセキュリティ」→「このまま開く」を押してください
+          - **Mac（Apple シリコン）**: **MusicExplorer-macos-arm64.zip** を展開し、``MusicExplorer.app`` を「アプリケーション」フォルダに入れて開いてください（macOS 15 以降）。初回に「開いていません」と表示されたら「完了」を押し、「システム設定」→「プライバシーとセキュリティ」→「このまま開く」を押してください
 
           .NET のインストールや外部ツールの追加は不要です
           "@

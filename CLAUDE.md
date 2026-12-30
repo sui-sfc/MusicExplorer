@@ -53,7 +53,8 @@
    - `docs/releases/vX.Y.Z.md` に、前回のリリースからの変更点を利用者向けに書く（「新機能」「改善」「不具合の修正」）。
 2. CI が通ったらマージする。
 3. マージ（既定のブランチへの push）で CI が動き、「リリースを作成」が自動で公開する。
-   - csproj の Version がまだ公開されておらず、`docs/releases/vX.Y.Z.md` があるときだけ公開する。リリースノートとダウンロード手順を本文にして、`MusicExplorer-win-x64.zip` と `MusicExplorer-macos-arm64.zip` / `-x64.zip` を Releases に載せる（Linux・Windows・macOS のジョブがすべて通ったときだけ）。
+   - csproj の Version がまだ公開されておらず、`docs/releases/vX.Y.Z.md` があるときだけ公開する。リリースノートとダウンロード手順を本文にして、`MusicExplorer-win-x64.zip` と `MusicExplorer-macos-arm64.zip` を Releases に載せる（すべてのジョブが通ったときだけ）。
+   - macOS 版は Linux のジョブで作る（GitHub の Mac は使わない。Intel 版は作らない）。macOS 版に関わる変更は、マージの前に実機の Mac で `MusicExplorer.Mac/macos/build-app.sh` と `check-app.sh`、`dotnet test MusicExplorer.Mac.Tests` を通す。
    - 公開済みのバージョンやリリースノートがないときは何もしない（上書きしない）。
    - 既定のブランチ以外（作業ブランチ・PR）では公開しない。
    - 手動実行（workflow_dispatch で release を指定）でも公開できる。ただし Claude のセッションの GitHub 権限では手動実行できない（403）ので、マージで公開する。
